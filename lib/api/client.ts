@@ -1,0 +1,66 @@
+import { API_BASE_URL } from "./config";
+
+type ApiRequestOptions = {
+  method?: "GET" | "POST";
+  body?: unknown;
+  token?: string;
+  signal?: AbortSignal;
+};
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly data: unknown,
+  ) {
+    super(`API request failed with status ${status}`);
+    this.name = "ApiError";
+  }
+}
+
+function createApiUrl(path: string) {
+  const baseUrl = `${API_BASE_URL}/`;
+  return new URL(path.replace(/^\/+/, ""), baseUrl).toString();
+}
+
+async function parseResponse(response: Response): Promise<unknown> {
+  const text = await response.text();
+
+  if (!text) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+export async function apiRequest<T>(
+  path: string,
+  { method = "GET", body, token, signal }: ApiRequestOptions = {},
+): Promise<T> {
+  const headers = new Headers({ Accept: "application/json" });
+
+  if (body !== undefined) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(createApiUrl(path), {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  });
+  const data = await parseResponse(response);
+
+  if (!response.ok) {
+    throw new ApiError(response.status, data);
+  }
+
+  return data as T;
+}
