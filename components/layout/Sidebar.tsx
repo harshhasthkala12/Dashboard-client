@@ -1,35 +1,42 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { BrandLogo } from "../ui/BrandLogo";
+
 type SidebarProps = {
   isOpen: boolean;
   onClose: () => void;
   onLogout: () => void;
 };
 
-const navigationItems = ["Dashboard", "Products", "Categories", "Orders"];
+const navigationItems = [
+  { label: "Dashboard", href: "/" },
+  { label: "Products", href: "/products" },
+  { label: "Categories", href: "/categories" },
+  { label: "Orders", href: "/orders" },
+];
 
 export function Sidebar({ isOpen, onClose, onLogout }: SidebarProps) {
+  const pathname = usePathname();
   return (
     <>
       <button
         type="button"
         aria-label="Close navigation"
-        className={`fixed inset-0 z-30 bg-black/30 transition-opacity lg:hidden ${
-          isOpen ? "opacity-100" : "pointer-events-none opacity-0"
-        }`}
+        className={`fixed inset-0 z-30 bg-black/30 transition-opacity lg:hidden ${isOpen ? "opacity-100" : "pointer-events-none opacity-0"
+          }`}
         onClick={onClose}
       />
 
       <aside
         aria-label="Main navigation"
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-border bg-surface transition-transform duration-200 lg:translate-x-0 ${
-          isOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-border bg-surface transition-transform duration-200 lg:translate-x-0 ${isOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
       >
         <div className="flex h-16 items-center justify-between border-b border-border px-5">
           <div className="flex items-center gap-3">
-            <span className="flex size-8 items-center justify-center rounded-md bg-primary text-xs font-bold text-white">
-              AD
-            </span>
-            <span className="text-sm font-semibold">Admin Dashboard</span>
+            <BrandLogo />
           </div>
           <button
             type="button"
@@ -51,21 +58,24 @@ export function Sidebar({ isOpen, onClose, onLogout }: SidebarProps) {
 
         <nav className="flex-1 space-y-1 p-3">
           {navigationItems.map((item) => {
-            const isActive = item === "Dashboard";
+            const isActive =
+              item.href === "/"
+                ? pathname === "/"
+                : pathname.startsWith(item.href);
 
             return (
-              <button
-                key={item}
-                type="button"
+              <Link
+                key={item.label}
+                href={item.href}
                 aria-current={isActive ? "page" : undefined}
-                className={`flex w-full items-center rounded-md px-3 py-2.5 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
-                  isActive
-                    ? "bg-primary/10 text-primary"
-                    : "text-muted hover:bg-background hover:text-foreground"
-                }`}
+                onClick={onClose}
+                className={`flex w-full items-center rounded-md px-3 py-2.5 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${isActive
+                  ? "bg-primary/10 text-primary"
+                  : "text-muted hover:bg-background hover:text-foreground"
+                  }`}
               >
-                {item}
-              </button>
+                {item.label}
+              </Link>
             );
           })}
         </nav>

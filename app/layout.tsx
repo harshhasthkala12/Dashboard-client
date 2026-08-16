@@ -8,7 +8,7 @@ const geist = Geist({
 });
 
 export const metadata: Metadata = {
-  title: "Admin Dashboard",
+  title: "Harsh Hasthkala Dashboard",
   description: "Internal administration panel",
 };
 

@@ -1,8 +1,8 @@
 import { API_BASE_URL } from "./config";
 
 type ApiRequestOptions = {
-  method?: "GET" | "POST";
-  body?: unknown;
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  body?: unknown | FormData;
   token?: string;
   signal?: AbortSignal;
 };
@@ -42,7 +42,7 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const headers = new Headers({ Accept: "application/json" });
 
-  if (body !== undefined) {
+  if (body !== undefined && !(body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -53,7 +53,12 @@ export async function apiRequest<T>(
   const response = await fetch(createApiUrl(path), {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body:
+      body === undefined
+        ? undefined
+        : body instanceof FormData
+          ? body
+          : JSON.stringify(body),
     signal,
   });
   const data = await parseResponse(response);

@@ -1,12 +1,11 @@
 import { AuthBoundary } from "@/components/auth/AuthBoundary";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { ProductStats } from "@/components/dashboard/ProductStats";
+import { CategoryStats } from "@/components/dashboard/CategoryStats";
 import { Card } from "@/components/ui/Card";
 
 const summaryItems = [
-  { label: "Products", value: "—", helper: "Catalog items" },
-  { label: "Categories", value: "—", helper: "Product groups" },
   { label: "Orders", value: "—", helper: "All orders" },
-  { label: "Pending Orders", value: "—", helper: "Awaiting action" },
 ];
 
 export default function HomePage() {
@@ -27,6 +26,8 @@ export default function HomePage() {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <ProductStats />
+            <CategoryStats />
             {summaryItems.map((item) => (
               <Card key={item.label}>
                 <p className="text-sm font-medium text-muted">{item.label}</p>

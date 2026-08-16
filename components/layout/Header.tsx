@@ -27,7 +27,7 @@ export function Header({ title, email, onMenuOpen, onLogout }: HeaderProps) {
             />
           </svg>
         </button>
-        <p className="truncate text-sm font-semibold sm:text-base">{title}</p>
+        <p className="truncate text-sm font-semibold sm:text-base">Admin Panel</p>
       </div>
 
       <div className="flex items-center gap-3">
