@@ -1,31 +1,33 @@
 import { apiRequest } from "./client";
 
 export type Admin = {
-  _id: string;
+  _id?: string;
   email: string;
-  isVerified: boolean;
+  isVerified?: boolean;
 };
 
 type SendOtpResponse = {
   message: string;
 };
 
-type VerifyOtpResponse = {
+type LoginResponse = {
   token: string;
   admin: Admin;
 };
 
-export function sendOtp(email: string) {
-  return apiRequest<SendOtpResponse>("/auth/send-otp", {
+export function sendOtp(email: string, otp: string) {
+  return apiRequest<SendOtpResponse>("/api/auth/send-otp", {
     method: "POST",
-    body: { email },
+    body: { email, otp },
+    base: "same-origin",
   });
 }
 
-export function verifyOtp(email: string, otp: string) {
-  return apiRequest<VerifyOtpResponse>("/auth/verify-otp", {
+export function login(email: string) {
+  return apiRequest<LoginResponse>("/api/auth/login", {
     method: "POST",
-    body: { email, otp },
+    body: { email },
+    base: "same-origin",
   });
 }
 
