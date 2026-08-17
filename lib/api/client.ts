@@ -5,6 +5,7 @@ type ApiRequestOptions = {
   body?: unknown | FormData;
   token?: string;
   signal?: AbortSignal;
+  base?: "backend" | "same-origin";
 };
 
 export class ApiError extends Error {
@@ -17,7 +18,8 @@ export class ApiError extends Error {
   }
 }
 
-function createApiUrl(path: string) {
+function createApiUrl(path: string, base: "backend" | "same-origin") {
+  if (base === "same-origin") return path;
   const baseUrl = `${API_BASE_URL}/`;
   return new URL(path.replace(/^\/+/, ""), baseUrl).toString();
 }
@@ -38,7 +40,7 @@ async function parseResponse(response: Response): Promise<unknown> {
 
 export async function apiRequest<T>(
   path: string,
-  { method = "GET", body, token, signal }: ApiRequestOptions = {},
+  { method = "GET", body, token, signal, base = "backend" }: ApiRequestOptions = {},
 ): Promise<T> {
   const headers = new Headers({ Accept: "application/json" });
 
@@ -50,7 +52,7 @@ export async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const response = await fetch(createApiUrl(path), {
+  const response = await fetch(createApiUrl(path, base), {
     method,
     headers,
     body:

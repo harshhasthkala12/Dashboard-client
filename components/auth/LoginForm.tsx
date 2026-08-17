@@ -1,49 +1,20 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { sendOtp, verifyOtp } from "@/lib/api/auth";
+import { login, sendOtp } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
+import { generateOtp, verifyOtp } from "@/lib/auth/otp";
 import { setStoredEmail, setStoredToken } from "@/lib/auth/storage";
 import { useAppDispatch } from "@/store/hooks";
 import { setCredentials } from "@/store/slices/authSlice";
 
 type LoginStep = "email" | "otp";
-type PendingRequest = "send" | "verify" | null;
 
-function getErrorMessage(error: unknown, action: "send" | "verify") {
-  if (!(error instanceof ApiError)) {
-    return "Something went wrong. Please try again.";
-  }
-
-  const data = error.data as { message?: string | string[] } | string | null;
-  const message =
-    typeof data === "string"
-      ? data
-      : typeof data?.message === "string"
-        ? data.message
-        : undefined;
-
-  if (error.status === 403) {
-    return "This email is not authorized.";
-  }
-
-  if (message === "Invalid OTP") {
-    return "Invalid OTP. Please try again.";
-  }
-
-  if (message === "OTP expired") {
-    return "OTP expired. Please request a new OTP.";
-  }
-
-  if (error.status === 400) {
-    return action === "send"
-      ? "Please enter a valid email address."
-      : "Please check the email and OTP, then try again.";
-  }
-
+function requestErrorMessage(error: unknown) {
+  if (error instanceof ApiError && error.status === 400) return "Please enter a valid email address.";
   return "Something went wrong. Please try again.";
 }
 
@@ -52,156 +23,120 @@ export function LoginForm() {
   const dispatch = useAppDispatch();
   const [step, setStep] = useState<LoginStep>("email");
   const [email, setEmail] = useState("");
-  const [otp, setOtp] = useState("");
-  const [pendingRequest, setPendingRequest] = useState<PendingRequest>(null);
+  const [generatedOtp, setGeneratedOtp] = useState("");
+  const [otpCreatedAt, setOtpCreatedAt] = useState(0);
+  const [enteredOtp, setEnteredOtp] = useState("");
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [otpError, setOtpError] = useState<string | undefined>();
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setInterval(() => setCooldown((value) => Math.max(0, value - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
+
+  async function requestOtp(normalizedEmail: string) {
+    const nextOtp = generateOtp();
+    await sendOtp(normalizedEmail, nextOtp);
+    setEmail(normalizedEmail);
+    setGeneratedOtp(nextOtp);
+    setOtpCreatedAt(Date.now());
+    setEnteredOtp("");
+    setStep("otp");
+    setCooldown(60);
+  }
 
   async function handleSendOtp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    if (pendingRequest) return;
-
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail || !event.currentTarget.checkValidity()) {
       setError("Please enter a valid email address.");
       return;
     }
-
-    setPendingRequest("send");
+    setLoading(true);
     setError(null);
-    setSuccessMessage(null);
+    try { await requestOtp(normalizedEmail); }
+    catch (requestError) { setError(requestErrorMessage(requestError)); }
+    finally { setLoading(false); }
+  }
 
-    try {
-      const response = await sendOtp(normalizedEmail);
-      setEmail(normalizedEmail);
-      setStep("otp");
-      setSuccessMessage(response.message);
-    } catch (requestError) {
-      setError(getErrorMessage(requestError, "send"));
-    } finally {
-      setPendingRequest(null);
-    }
+  async function handleResendOtp() {
+    if (loading || cooldown > 0) return;
+    setLoading(true);
+    setError(null);
+    try { await requestOtp(email); }
+    catch (requestError) { setError(requestErrorMessage(requestError)); }
+    finally { setLoading(false); }
   }
 
   async function handleVerifyOtp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    if (pendingRequest) return;
-
-    if (!/^\d{6}$/.test(otp)) {
-      setOtpError("Enter the six-digit numeric OTP.");
+    if (!/^\d{6}$/.test(enteredOtp)) {
+      setError("Invalid OTP");
+      return;
+    }
+    const result = verifyOtp(enteredOtp, generatedOtp, otpCreatedAt);
+    if (result === "expired") {
+      setError("OTP has expired. Please request a new OTP.");
+      return;
+    }
+    if (result === "invalid") {
+      setError("Invalid OTP");
       return;
     }
 
-    setPendingRequest("verify");
+    setLoading(true);
     setError(null);
-    setOtpError(undefined);
-
     try {
-      const response = await verifyOtp(email, otp);
+      const response = await login(email);
       setStoredToken(response.token);
       setStoredEmail(response.admin.email);
-      dispatch(
-        setCredentials({
-          accessToken: response.token,
-          email: response.admin.email,
-        }),
-      );
+      dispatch(setCredentials({ accessToken: response.token, email: response.admin.email }));
       router.replace("/");
-    } catch (requestError) {
-      setError(getErrorMessage(requestError, "verify"));
+    } catch (loginError) {
+      setError(requestErrorMessage(loginError));
     } finally {
-      setPendingRequest(null);
+      setLoading(false);
     }
   }
 
   function handleChangeEmail() {
     setStep("email");
-    setOtp("");
+    setGeneratedOtp("");
+    setOtpCreatedAt(0);
+    setEnteredOtp("");
     setError(null);
-    setOtpError(undefined);
-    setSuccessMessage(null);
   }
 
   return (
     <form onSubmit={step === "email" ? handleSendOtp : handleVerifyOtp} noValidate>
-      <Input
-        id="email"
-        name="email"
-        type="email"
-        label="Email address"
-        placeholder="admin@example.com"
-        autoComplete="email"
-        required
-        readOnly={step === "otp"}
-        value={email}
+      <Input id="email" name="email" type="email" label="Email address" placeholder="admin@example.com"
+        autoComplete="email" required readOnly={step === "otp"} value={email}
         onChange={(event) => setEmail(event.target.value)}
-        helperText={
-          step === "otp"
-            ? "The OTP was sent to this address."
-            : "Use your administrator email address."
-        }
-      />
+        helperText={step === "otp" ? "The OTP was sent to this address." : "Use your administrator email address."} />
 
-      {step === "otp" && (
-        <div className="mt-4">
-          <Input
-            id="otp"
-            name="otp"
-            type="text"
-            label="OTP"
-            placeholder="123456"
-            autoComplete="one-time-code"
-            inputMode="numeric"
-            maxLength={6}
-            required
-            value={otp}
-            error={otpError}
-            onChange={(event) => {
-              setOtp(event.target.value);
-              setOtpError(undefined);
-            }}
-          />
-        </div>
-      )}
+      {step === "otp" && <div className="mt-4">
+        <Input id="otp" name="otp" type="text" label="OTP" placeholder="123456" autoComplete="one-time-code"
+          inputMode="numeric" maxLength={6} required value={enteredOtp}
+          onChange={(event) => { setEnteredOtp(event.target.value); setError(null); }} />
+      </div>}
 
-      {successMessage && (
-        <p role="status" className="mt-4 text-sm text-success">
-          {successMessage}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="mt-4 text-sm text-danger">
-          {error}
-        </p>
-      )}
+      {error && <p role="alert" className="mt-4 text-sm text-danger">{error}</p>}
 
-      <Button
-        type="submit"
-        className="mt-5 w-full"
-        disabled={pendingRequest !== null}
-      >
-        {pendingRequest === "send"
-          ? "Sending OTP…"
-          : pendingRequest === "verify"
-            ? "Verifying…"
-            : step === "email"
-              ? "Send OTP"
-              : "Verify OTP"}
+      <Button type="submit" className="mt-5 w-full" disabled={loading}>
+        {loading ? (step === "email" ? "Sending OTP…" : "Verifying…") : step === "email" ? "Send OTP" : "Verify OTP"}
       </Button>
 
-      {step === "otp" && (
-        <button
-          type="button"
-          className="mt-3 w-full rounded-md py-2 text-sm font-medium text-primary transition-colors hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
-          disabled={pendingRequest !== null}
-          onClick={handleChangeEmail}
-        >
-          Change email
+      {step === "otp" && <div className="mt-3 text-center text-sm">
+        <span className="text-muted">Didn&apos;t receive it? </span>
+        <button type="button" className="font-medium text-primary disabled:text-muted"
+          disabled={loading || cooldown > 0} onClick={handleResendOtp}>
+          {cooldown > 0 ? `Resend OTP in ${cooldown}s` : "Resend OTP"}
         </button>
-      )}
+        <button type="button" className="mt-2 block w-full rounded-md py-2 font-medium text-primary"
+          disabled={loading} onClick={handleChangeEmail}>Change email</button>
+      </div>}
     </form>
   );
 }
