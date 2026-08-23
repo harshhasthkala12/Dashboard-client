@@ -16,7 +16,7 @@ import {
   uploadProductImages,
   type ProductAttribute,
   type ProductImage,
-  type ProductSpecifications,
+  type ProductCustomizations,
   type ProductStatus,
   type UpdateProductPayload,
 } from "@/lib/api/products";
@@ -86,7 +86,7 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
   const [canonicalUrl, setCanonicalUrl] = useState("");
   const [variants, setVariants] = useState<VariantForm[]>([]);
   const [attributes, setAttributes] = useState<ProductAttribute[]>([]);
-  const [specifications, setSpecifications] = useState<ProductSpecifications>({
+  const [customizations, setCustomizations] = useState<ProductCustomizations>({
     text: false,
     images: false,
     spotify_link: false,
@@ -135,11 +135,11 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
           setExistingImages([...(product.images ?? [])].sort((a, b) => a.position - b.position));
           setVariants((product.variants ?? []).map((variant) => ({ ...variant, price: variant.price === undefined ? "" : String(variant.price), compareAtPrice: variant.compareAtPrice === undefined ? "" : String(variant.compareAtPrice), imageUrl: variant.imageUrl ?? "", attributes: Object.entries(variant.attributes ?? {}).map(([key, value]) => ({ key, value })) })));
           setAttributes(product.attributes ?? []);
-          if (product.specifications && !Array.isArray(product.specifications)) {
-            setSpecifications({
-              text: Boolean(product.specifications.text),
-              images: Boolean(product.specifications.images),
-              spotify_link: Boolean(product.specifications.spotify_link),
+          if (product.customizations && !Array.isArray(product.customizations)) {
+            setCustomizations({
+              text: Boolean(product.customizations.text),
+              images: Boolean(product.customizations.images),
+              spotify_link: Boolean(product.customizations.spotify_link),
             });
           }
           setLoading(false);
@@ -234,7 +234,7 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
         images: finalImages,
         variants: variants.map((variant) => ({ sku: variant.sku.trim(), name: variant.name.trim(), attributes: Object.fromEntries(variant.attributes.filter((item) => item.key.trim()).map((item) => [item.key.trim(), item.value.trim()])), ...(optionalNumber(variant.price) === undefined ? {} : { price: optionalNumber(variant.price) }), ...(optionalNumber(variant.compareAtPrice) === undefined ? {} : { compareAtPrice: optionalNumber(variant.compareAtPrice) }), ...(variant.imageUrl.trim() ? { imageUrl: variant.imageUrl.trim() } : {}), isActive: variant.isActive })),
         attributes: attributes.map((attribute) => ({ name: attribute.name.trim(), values: attribute.values.map((value) => value.trim()).filter(Boolean) })),
-        specifications,
+        customizations,
         seo: { ...(seoTitle.trim() ? { title: seoTitle.trim() } : {}), ...(seoDescription.trim() ? { description: seoDescription.trim() } : {}), keywords: seoKeywords.split(",").map((value) => value.trim()).filter(Boolean), ...(canonicalUrl.trim() ? { canonicalUrl: canonicalUrl.trim() } : {}) },
         status,
         tags: tags.split(",").map((value) => value.trim()).filter(Boolean),
@@ -292,7 +292,7 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
 
       <Section title="Attributes"><div className="space-y-3">{attributes.map((attribute, index) => <div key={index} className="grid gap-2 sm:grid-cols-[1fr_2fr_auto]"><input aria-label="Attribute name" placeholder="Material" className={fieldClass} value={attribute.name} onChange={(event) => setAttributes((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item))} /><input aria-label="Attribute values" placeholder="Cotton, Silk, Wool" className={fieldClass} value={attribute.values.join(", ")} onChange={(event) => setAttributes((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, values: event.target.value.split(",") } : item))} /><button type="button" className="text-sm text-danger" onClick={() => setAttributes((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Remove</button></div>)}</div><Button type="button" variant="secondary" className="mt-4" onClick={() => setAttributes((current) => [...current, { name: "", values: [] }])}>Add Attribute</Button></Section>
 
-      <Section title="Product Features"><div className="grid gap-4 sm:grid-cols-3"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={specifications.text} onChange={(event) => setSpecifications((current) => ({ ...current, text: event.target.checked }))} />Custom Message / Text</label><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={specifications.images} onChange={(event) => setSpecifications((current) => ({ ...current, images: event.target.checked }))} />Image Upload</label><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={specifications.spotify_link} onChange={(event) => setSpecifications((current) => ({ ...current, spotify_link: event.target.checked }))} />Spotify Link</label></div></Section>
+      <Section title="Product Features"><div className="grid gap-4 sm:grid-cols-3"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={customizations.text} onChange={(event) => setCustomizations((current) => ({ ...current, text: event.target.checked }))} />Custom Message / Text</label><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={customizations.images} onChange={(event) => setCustomizations((current) => ({ ...current, images: event.target.checked }))} />Image Upload</label><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={customizations.spotify_link} onChange={(event) => setCustomizations((current) => ({ ...current, spotify_link: event.target.checked }))} />Spotify Link</label></div></Section>
 
       <Section title="SEO"><div className="grid gap-4 sm:grid-cols-2"><Input id="seo-title" label="SEO Title" maxLength={70} value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} /><Input id="canonical-url" type="url" label="Canonical URL" value={canonicalUrl} onChange={(event) => setCanonicalUrl(event.target.value)} /></div><div className="mt-4"><FieldLabel htmlFor="seo-description">SEO Description</FieldLabel><textarea id="seo-description" rows={3} maxLength={170} className={fieldClass} value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} /></div><div className="mt-4"><Input id="seo-keywords" label="SEO Keywords" helperText="Separate keywords with commas." value={seoKeywords} onChange={(event) => setSeoKeywords(event.target.value)} /></div></Section>
 

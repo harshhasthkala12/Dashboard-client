@@ -12,7 +12,7 @@ export type ProductVariant = {
   isActive: boolean;
 };
 export type ProductAttribute = { name: string; values: string[] };
-export type ProductSpecifications = {
+export type ProductCustomizations = {
   text: boolean;
   images: boolean;
   spotify_link: boolean;
@@ -34,7 +34,7 @@ export type Product = {
   images?: ProductImage[];
   variants?: ProductVariant[];
   attributes?: ProductAttribute[];
-  specifications?: ProductSpecifications | unknown[];
+  customizations?: ProductCustomizations | unknown[];
   pricing: number;
   seo?: ProductSeo;
   status: ProductStatus;
@@ -55,7 +55,7 @@ type ProductWriteFields = {
   images: ProductImage[];
   variants: ProductVariant[];
   attributes: ProductAttribute[];
-  specifications: ProductSpecifications;
+  customizations: ProductCustomizations;
   pricing: number;
   seo: ProductSeo;
   status: ProductStatus;
