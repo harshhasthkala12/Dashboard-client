@@ -5,7 +5,7 @@ type HeaderProps = {
   onLogout: () => void;
 };
 
-export function Header({ title, email, onMenuOpen, onLogout }: HeaderProps) {
+export function Header({ email, onMenuOpen, onLogout }: HeaderProps) {
   const initials = email?.slice(0, 2).toUpperCase() ?? "AD";
 
   return (

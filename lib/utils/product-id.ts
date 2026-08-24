@@ -14,7 +14,9 @@ export function getFirebaseImagePath(url: string) {
   try {
     const encodedPath = new URL(url).pathname.match(/\/o\/([^?]+)/)?.[1];
     const path = encodedPath ? decodeURIComponent(encodedPath) : null;
-    return path?.startsWith("product_images/") ? path : null;
+    return path && /^product_images\/[A-Za-z0-9]{10}\/(?!.*\.\.).+[^/]$/.test(path)
+      ? path
+      : null;
   } catch {
     return null;
   }

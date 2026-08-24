@@ -1,11 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
-import { getProductStats, type ProductStats as ProductStatsData } from "@/lib/api/products";
-import { useAppSelector } from "@/store/hooks";
+import { clearStoredAuth } from "@/lib/auth/storage";
+import { getProductError, getProductStats, type ProductStats as ProductStatsData } from "@/lib/api/products";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { clearCredentials } from "@/store/slices/authSlice";
 
 export function ProductStats() {
+  const router = useRouter();
+  const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.auth.accessToken);
   const [stats, setStats] = useState<ProductStatsData | null>(null);
   const [error, setError] = useState(false);
@@ -16,12 +21,17 @@ export function ProductStats() {
     getProductStats(token, controller.signal)
       .then(setStats)
       .catch((requestError: unknown) => {
-        if (!(requestError instanceof DOMException && requestError.name === "AbortError")) {
-          setError(true);
+        if (requestError instanceof DOMException && requestError.name === "AbortError") return;
+        if (getProductError(requestError)?.code === "UNAUTHORIZED") {
+          clearStoredAuth();
+          dispatch(clearCredentials());
+          router.replace("/login");
+          return;
         }
+        setError(true);
       });
     return () => controller.abort();
-  }, [token]);
+  }, [dispatch, router, token]);
 
   if (error) {
     return (
