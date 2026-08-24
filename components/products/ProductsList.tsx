@@ -6,16 +6,18 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { getCategories, type Category } from "@/lib/api/categories";
-import { ApiError } from "@/lib/api/client";
 import {
   deleteProduct,
+  getProductError,
   getProducts,
   type Product,
   type ProductQueryParams,
   type ProductsResponse,
   type ProductStatus,
 } from "@/lib/api/products";
-import { useAppSelector } from "@/store/hooks";
+import { clearStoredAuth } from "@/lib/auth/storage";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { clearCredentials } from "@/store/slices/authSlice";
 
 const DEFAULT_QUERY: Required<
   Pick<ProductQueryParams, "page" | "limit" | "sortBy" | "sortOrder">
@@ -93,6 +95,7 @@ export function ProductsList() {
 
 function ProductsListContent({ query }: { query: ProductQueryParams }) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.auth.accessToken);
   const [draft, setDraft] = useState(() => formFromQuery(query));
   const [data, setData] = useState<ProductsResponse | null>(null);
@@ -132,12 +135,18 @@ function ProductsListContent({ query }: { query: ProductQueryParams }) {
       .then(setData)
       .catch((requestError: unknown) => {
         if (requestError instanceof DOMException && requestError.name === "AbortError") return;
+        if (getProductError(requestError)?.code === "UNAUTHORIZED") {
+          clearStoredAuth();
+          dispatch(clearCredentials());
+          router.replace("/login");
+          return;
+        }
         setError(true);
       })
       .finally(() => {
         if (!signal?.aborted) setLoading(false);
       });
-  }, [query, token]);
+  }, [dispatch, query, router, token]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -186,7 +195,20 @@ function ProductsListContent({ query }: { query: ProductQueryParams }) {
       setMessage("Product deleted successfully.");
       setReloadCount((count) => count + 1);
     } catch (requestError) {
-      setMessage(requestError instanceof ApiError && requestError.status === 404 ? "Product was not found." : "Unable to delete product.");
+      const productError = getProductError(requestError);
+      if (productError?.code === "UNAUTHORIZED") {
+        clearStoredAuth();
+        dispatch(clearCredentials());
+        router.replace("/login");
+      } else if (productError?.code === "PRODUCT_NOT_FOUND") {
+        setMessage("Product was not found.");
+      } else if (productError?.code === "PRODUCT_CONFLICT") {
+        setMessage("The product could not be deleted because it conflicts with existing data.");
+      } else if (productError?.code === "VALIDATION_ERROR") {
+        setMessage(productError.message);
+      } else {
+        setMessage("Unable to delete product.");
+      }
     } finally {
       setDeleting(false);
     }
@@ -224,7 +246,10 @@ function ProductsListContent({ query }: { query: ProductQueryParams }) {
 }
 
 function ProductThumbnail({ product, size = 48 }: { product: Product; size?: number }) {
-  const image = product.images?.[0];
+  const image = product.images.reduce<Product["images"][number] | undefined>(
+    (first, candidate) => !first || candidate.position < first.position ? candidate : first,
+    undefined,
+  );
   return image ? <Image unoptimized src={image.url} alt={image.altText || product.name} width={size} height={size} className="size-12 rounded-md border border-border object-cover" /> : <div className="flex size-12 items-center justify-center rounded-md border border-border bg-background text-[10px] text-muted">No image</div>;
 }
 function StatusBadge({ status }: { status: ProductStatus }) {
