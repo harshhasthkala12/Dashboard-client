@@ -15,6 +15,7 @@ const navigationItems = [
   { label: "Products", href: "/products" },
   { label: "Categories", href: "/categories" },
   { label: "Orders", href: "/orders" },
+  { label: "Discounts", href: "/discounts" },
 ];
 
 export function Sidebar({ isOpen, onClose, onLogout }: SidebarProps) {

@@ -5,13 +5,20 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { ApiError } from "@/lib/api/client";
-import { getOrder, type Order, type OrderItem } from "@/lib/api/orders";
+import {
+  getOrder,
+  updateOrderStatus,
+  type Order,
+  type OrderItem,
+  type UpdateOrderStatusPayload,
+} from "@/lib/api/orders";
 import { useAppSelector } from "@/store/hooks";
 import {
   formatEnumLabel,
   OrderStatusBadge,
   PaymentStatusBadge,
 } from "./OrderBadges";
+import { OrderStatusEditor } from "./OrderStatusEditor";
 
 function formatAmount(value?: number) {
   return value === undefined
@@ -44,6 +51,7 @@ export function OrderDetail({ orderNumber }: { orderNumber: string }) {
   const token = useAppSelector((state) => state.auth.accessToken);
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -84,8 +92,26 @@ export function OrderDetail({ orderNumber }: { orderNumber: string }) {
     );
   }
 
+  async function saveStatus(payload: UpdateOrderStatusPayload) {
+    if (!token) return;
+    await updateOrderStatus(orderNumber, payload, token);
+    setOrder((current) =>
+      current
+        ? {
+            ...current,
+            status: payload.status ?? current.status,
+            payment: payload.paymentStatus
+              ? { ...current.payment, status: payload.paymentStatus }
+              : current.payment,
+          }
+        : current,
+    );
+    setNotice("Order status updated successfully.");
+  }
+
   const address = order.shipping ?? order.shippingAddress ?? order.address;
   const recipient =
+    stringValue(address, "fullName") ??
     stringValue(address, "recipient") ??
     stringValue(address, "recipientName") ??
     stringValue(address, "name");
@@ -101,7 +127,7 @@ export function OrderDetail({ orderNumber }: { orderNumber: string }) {
   const pricingRows = [
     ["Subtotal", order.pricing?.subtotal],
     ["Discount", order.pricing?.discount ?? order.pricing?.discountAmount],
-    ["Shipping", order.pricing?.shipping ?? order.pricing?.shippingAmount],
+    ["Shipping", order.pricing?.shippingFee ?? order.pricing?.shipping ?? order.pricing?.shippingAmount],
     ["Tax", order.pricing?.tax ?? order.pricing?.taxAmount],
     ["Grand Total", order.pricing?.grandTotal],
   ] as const;
@@ -111,10 +137,39 @@ export function OrderDetail({ orderNumber }: { orderNumber: string }) {
       <Link href="/orders" className="inline-block text-sm font-medium text-primary hover:underline">
         ← Back to Orders
       </Link>
+      {notice && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-md border border-green-200 bg-green-50 p-3 text-sm text-success"
+        >
+          <p>{notice}</p>
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => setNotice(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <Card>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div><p className="text-sm text-muted">Order</p><h1 className="mt-1 text-2xl font-semibold">#{order.orderNumber}</h1><p className="mt-2 text-sm text-muted">Created {formatDate(order.createdAt)}</p></div>
           <OrderStatusBadge status={order.status} />
+        </div>
+      </Card>
+
+      <Card>
+        <h2 className="text-lg font-semibold">Manage Status</h2>
+        <p className="mt-1 text-sm text-muted">
+          Update the fulfilment or payment state for this order.
+        </p>
+        <div className="mt-5">
+          <OrderStatusEditor
+            status={order.status}
+            paymentStatus={order.payment?.status}
+            onSave={saveStatus}
+          />
         </div>
       </Card>
 
