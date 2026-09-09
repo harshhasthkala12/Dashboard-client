@@ -1,4 +1,4 @@
-import { apiRequest } from "./client";
+import { apiRequest, ApiError } from "./client";
 
 export const ORDER_STATUSES = [
   "pending",
@@ -54,6 +54,7 @@ export type Order = {
     discountAmount?: number;
     shipping?: number;
     shippingAmount?: number;
+    shippingFee?: number;
     tax?: number;
     taxAmount?: number;
     grandTotal?: number;
@@ -117,4 +118,98 @@ export function getOrder(
     token,
     signal,
   });
+}
+
+export type UpdateOrderStatusPayload =
+  | { status: OrderStatus; paymentStatus?: PaymentStatus }
+  | { status?: OrderStatus; paymentStatus: PaymentStatus };
+
+export type DeleteOrderResponse = {
+  deleted: true;
+  orderNumber: string;
+};
+
+export type DeleteOrdersByCustomerResponse = {
+  deletedCount: number;
+};
+
+export function updateOrderStatus(
+  orderNumber: string,
+  payload: UpdateOrderStatusPayload,
+  token: string,
+) {
+  return apiRequest<Order>(
+    `/orders/${encodeURIComponent(orderNumber)}/status`,
+    { method: "PATCH", body: payload, token },
+  );
+}
+
+export function deleteOrder(orderNumber: string, token: string) {
+  return apiRequest<DeleteOrderResponse>(
+    `/orders/${encodeURIComponent(orderNumber)}`,
+    { method: "DELETE", token },
+  );
+}
+
+export function deleteOrdersByCustomer(customerName: string, token: string) {
+  return apiRequest<DeleteOrdersByCustomerResponse>("/orders/by-customer", {
+    method: "DELETE",
+    body: { customerName },
+    token,
+  });
+}
+
+export function orderError(error: unknown) {
+  if (error instanceof ApiError) {
+    const data = error.data as
+      | { message?: string | string[]; error?: { message?: string } }
+      | string
+      | null;
+    if (typeof data === "string") return data;
+    if (Array.isArray(data?.message)) return data.message.join(" ");
+    if (typeof data?.message === "string") return data.message;
+    if (typeof data?.error?.message === "string") return data.error.message;
+    if (error.status === 401 || error.status === 403) {
+      return "Your session is no longer authorized. Please sign in again.";
+    }
+    if (error.status === 404) return "Order not found.";
+  }
+  return "Unable to complete the request. Check your connection and try again.";
+}
+
+export type ManualOrderAddress = {
+  fullName: string;
+  phone: string;
+  email?: string;
+  addressLine1: string;
+  addressLine2?: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  landmark?: string;
+};
+
+export type CreateManualOrderPayload = {
+  customer: { customerName: string; guestPhone: string; guestEmail?: string };
+  shipping: ManualOrderAddress;
+  billing: ManualOrderAddress;
+  items: {
+    productId: string;
+    variantId?: string;
+    name: string;
+    slug?: string;
+    imageUrl?: string;
+    quantity: number;
+    unitPrice: number;
+    subtotal: number;
+    attributes?: Record<string, unknown>;
+  }[];
+  pricing: { subtotal: number; discount: number; shippingFee: number; grandTotal: number; currency: "INR" };
+  payment: { method: PaymentMethod; status: PaymentStatus; transactionId?: string };
+  status: OrderStatus;
+};
+
+export function createManualOrder(payload: CreateManualOrderPayload, token: string) {
+  return apiRequest<Order>("/orders/manual", { method: "POST", body: payload, token });
 }
