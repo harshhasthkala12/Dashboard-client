@@ -38,6 +38,20 @@ export function CategoryList() {
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    const successMessage = sessionStorage.getItem("category-success-message");
+    if (successMessage) {
+      sessionStorage.removeItem("category-success-message");
+      queueMicrotask(() => {
+        if (active) setMessage(successMessage);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const loadCategories = useCallback(
     (signal?: AbortSignal) => {
       if (!token) return;
@@ -86,6 +100,14 @@ export function CategoryList() {
     }
   }
 
+  function getParentName(category: Category) {
+    if (!category.parent) return "Root";
+    return (
+      categories?.find((item) => item._id === category.parent)?.name ??
+      "Unknown"
+    );
+  }
+
   if (!categories && !error) {
     return (
       <div className="rounded-lg border border-border bg-surface p-8 text-center text-sm text-muted">
@@ -130,7 +152,7 @@ export function CategoryList() {
         <p
           role="status"
           className={`mb-4 rounded-md border p-3 text-sm ${
-            message.startsWith("Category deleted")
+            message.endsWith("successfully.")
               ? "border-green-200 bg-green-50 text-success"
               : "border-red-200 bg-red-50 text-danger"
           }`}
@@ -163,6 +185,16 @@ export function CategoryList() {
             <p className="mt-3 text-sm font-medium">
               {category.productCount} product{category.productCount === 1 ? "" : "s"}
             </p>
+            <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt className="text-xs text-muted">Parent</dt>
+                <dd className="mt-0.5 font-medium">{getParentName(category)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted">Level</dt>
+                <dd className="mt-0.5 font-medium">{category.level}</dd>
+              </div>
+            </dl>
             <div className="mt-4 flex gap-4 border-t border-border pt-3 text-sm">
               <Link
                 href={`/categories/${category._id}/edit`}
@@ -183,13 +215,15 @@ export function CategoryList() {
       </div>
 
       <div className="hidden overflow-x-auto rounded-lg border border-border bg-surface md:block">
-        <table className="w-full min-w-[850px] text-left text-sm">
+        <table className="w-full min-w-[1050px] text-left text-sm">
           <thead className="border-b border-border bg-background text-xs uppercase tracking-wide text-muted">
             <tr>
               {[
                 "Image",
                 "Category",
                 "Description",
+                "Parent",
+                "Level",
                 "Products",
                 "Status",
                 "Updated",
@@ -217,6 +251,8 @@ export function CategoryList() {
                 <td className="max-w-72 px-4 py-3 text-muted">
                   <p className="line-clamp-2">{category.description || "—"}</p>
                 </td>
+                <td className="px-4 py-3">{getParentName(category)}</td>
+                <td className="px-4 py-3">{category.level}</td>
                 <td className="px-4 py-3">
                   {category.productCount} product{category.productCount === 1 ? "" : "s"}
                 </td>
@@ -232,7 +268,9 @@ export function CategoryList() {
                   </span>
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-muted">
-                  {new Date(category.updatedAt).toLocaleDateString()}
+                  {category.updatedAt
+                    ? new Date(category.updatedAt).toLocaleDateString()
+                    : "—"}
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex gap-3">

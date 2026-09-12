@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
@@ -33,12 +33,19 @@ type VariantForm = {
   attributes: VariantAttributeForm[];
   price: string;
   imageUrl: string;
+  pendingImage?: File;
+  previewUrl?: string;
+  imageError?: string;
   isActive: boolean;
 };
 type PendingImage = { file: File; previewUrl: string; altText: string };
 
 const statuses: ProductStatus[] = ["draft", "active", "inactive", "archived"];
 const fieldClass = "min-h-10 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15";
+const imageAccept = ".jpg,.jpeg,.png,.gif,.webp,image/jpeg,image/png,image/gif,image/webp";
+const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
+const allowedImageExtensions = new Set(["jpg", "jpeg", "png", "gif", "webp"]);
+const maxImageSize = 10 * 1024 * 1024;
 
 function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return <Card><div className="mb-5"><h2 className="text-lg font-semibold">{title}</h2>{description && <p className="mt-1 text-sm text-muted">{description}</p>}</div>{children}</Card>;
@@ -50,6 +57,14 @@ function FieldLabel({ htmlFor, children }: { htmlFor: string; children: React.Re
 
 function optionalNumber(value: string) {
   return value.trim() === "" ? undefined : Number(value);
+}
+
+function validateImageFiles(files: File[]) {
+  if (files.some((file) => !allowedImageTypes.has(file.type) || !allowedImageExtensions.has(file.name.split(".").pop()?.toLowerCase() ?? ""))) {
+    return "Only JPG, JPEG, PNG, GIF, and WEBP images are allowed.";
+  }
+  if (files.some((file) => file.size > maxImageSize)) return "Each image must be 10 MB or smaller.";
+  return null;
 }
 
 function getSubmitError(error: unknown) {
@@ -100,6 +115,15 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitStage, setSubmitStage] = useState<string | null>(null);
+  const variantPreviewUrls = useRef(new Set<string>());
+
+  useEffect(() => {
+    const previewUrls = variantPreviewUrls.current;
+    return () => {
+      previewUrls.forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
+      previewUrls.clear();
+    };
+  }, []);
 
   useEffect(() => {
     if (!token) return;
@@ -165,17 +189,48 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
   function selectImages(files: FileList | null) {
     if (!files) return;
     const selected = Array.from(files);
-    const allowed = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
-    const allowedExtensions = new Set(["jpg", "jpeg", "png", "gif", "webp"]);
     const totalImages =
       existingImages.length + pendingImages.length + selected.length;
 
     if (totalImages > 20) {
       return setImageError("Maximum 20 images allowed.");
-    } if (selected.some((file) => !allowed.has(file.type) || !allowedExtensions.has(file.name.split(".").pop()?.toLowerCase() ?? ""))) return setImageError("Only JPG, JPEG, PNG, GIF, and WEBP images are allowed.");
-    if (selected.some((file) => file.size > 10 * 1024 * 1024)) return setImageError("Each image must be 10 MB or smaller.");
+    }
+    const validationError = validateImageFiles(selected);
+    if (validationError) return setImageError(validationError);
     setImageError(null);
     setPendingImages((current) => [...current, ...selected.map((file) => ({ file, previewUrl: URL.createObjectURL(file), altText: name.trim() }))]);
+  }
+
+  function selectVariantImage(index: number, files: FileList | null) {
+    const file = files?.[0];
+    if (!file) return;
+    const validationError = validateImageFiles([file]);
+    if (validationError) {
+      setVariants((current) => current.map((variant, variantIndex) => variantIndex === index ? { ...variant, imageError: validationError } : variant));
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(file);
+    variantPreviewUrls.current.add(previewUrl);
+    setVariants((current) => current.map((variant, variantIndex) => {
+      if (variantIndex !== index) return variant;
+      if (variant.previewUrl) {
+        URL.revokeObjectURL(variant.previewUrl);
+        variantPreviewUrls.current.delete(variant.previewUrl);
+      }
+      return { ...variant, pendingImage: file, previewUrl, imageError: undefined };
+    }));
+  }
+
+  function removePendingVariantImage(index: number) {
+    setVariants((current) => current.map((variant, variantIndex) => {
+      if (variantIndex !== index) return variant;
+      if (variant.previewUrl) {
+        URL.revokeObjectURL(variant.previewUrl);
+        variantPreviewUrls.current.delete(variant.previewUrl);
+      }
+      return { ...variant, pendingImage: undefined, previewUrl: undefined, imageError: undefined };
+    }));
   }
 
   function removePendingImage(index: number) {
@@ -226,16 +281,35 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
     try {
       const createProductId = isEdit ? null : generateProductId();
       const uploadProductId = isEdit ? existingProductId : createProductId;
+      const pendingVariantImages = variants.flatMap((variant) => variant.pendingImage ? [variant.pendingImage] : []);
       let uploadedImages: ProductImage[] = [];
+      let finalVariants = variants;
+      const replacedVariantImageUrls: string[] = [];
+      if (pendingImages.length || pendingVariantImages.length) setSubmitStage("Uploading images...");
       if (pendingImages.length) {
         if (!uploadProductId) {
           throw new Error(
             "New image upload is unavailable because the product response has no product ID.",
           );
         }
-        setSubmitStage("Uploading images...");
         const uploaded = await uploadProductImages(uploadProductId, pendingImages.map((image) => image.file), token);
         uploadedImages = uploaded.images.map((image, index) => ({ url: image.url, altText: pendingImages[index].altText.trim() || name.trim(), position: existingImages.length + index }));
+      }
+
+      if (pendingVariantImages.length) {
+        if (!uploadProductId) {
+          throw new Error(
+            "Variant image upload is unavailable because the product response has no product ID.",
+          );
+        }
+        const uploaded = await uploadProductImages(uploadProductId, pendingVariantImages, token);
+        if (uploaded.images.length !== pendingVariantImages.length) throw new Error("Some variant images could not be uploaded.");
+        let uploadedImageIndex = 0;
+        finalVariants = variants.map((variant) => {
+          if (!variant.pendingImage) return variant;
+          if (variant.imageUrl.trim()) replacedVariantImageUrls.push(variant.imageUrl.trim());
+          return { ...variant, imageUrl: uploaded.images[uploadedImageIndex++].url };
+        });
       }
 
       if (isEdit && removedImages.length) {
@@ -254,7 +328,7 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
         category,
         pricing: Number(pricing),
         images: finalImages,
-        variants: variants.map((variant) => ({
+        variants: finalVariants.map((variant) => ({
           sku: variant.sku.trim(),
           name: variant.name.trim(),
           attributes: Object.fromEntries(variant.attributes.filter((item) => item.key.trim()).map((item) => [item.key.trim(), item.value.trim()])),
@@ -271,7 +345,14 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
       };
 
       setSubmitStage(isEdit ? "Updating product..." : "Creating product...");
-      if (isEdit && productMongoId) await updateProduct(productMongoId, payload, token);
+      if (isEdit && productMongoId) {
+        await updateProduct(productMongoId, payload, token);
+        const oldVariantImagePaths = [...new Set(replacedVariantImageUrls.map(getFirebaseImagePath).filter((path): path is string => Boolean(path)))];
+        if (oldVariantImagePaths.length) {
+          setSubmitStage("Removing replaced images...");
+          await Promise.all(oldVariantImagePaths.map((path) => deleteProductImage(path, token)));
+        }
+      }
       else {
         if (!createProductId || !/^[A-Za-z0-9]{10}$/.test(createProductId)) {
           throw new Error("Unable to generate a valid internal product ID.");
@@ -279,6 +360,8 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
         await createProduct({ ...payload, productId: createProductId }, token);
       }
       pendingImages.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+      variantPreviewUrls.current.forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
+      variantPreviewUrls.current.clear();
       router.replace("/products");
     } catch (error) {
       const productError = getProductError(error);
@@ -309,7 +392,7 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
       <Section title="Images" description="JPG, PNG, GIF, or WEBP. Up to 20 new images, 10 MB each.">
         {existingImages.length > 0 && <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">{existingImages.map((image, index) => <div key={image.url} className="relative"><Image unoptimized src={image.url} alt={image.altText || name} width={160} height={120} className="h-28 w-full rounded-md border border-border object-cover" /><input aria-label={`Alt text for existing image ${index + 1}`} placeholder="Alt text" className={`${fieldClass} mt-2`} value={image.altText ?? ""} onChange={(event) => setExistingImages((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, altText: event.target.value } : item))} /><div className="mt-2 flex flex-wrap gap-2"><button type="button" disabled={index === 0} className="text-xs font-medium text-primary disabled:text-muted" onClick={() => setExistingImages((current) => moveImage(current, index, -1))}>Earlier</button><button type="button" disabled={index === existingImages.length - 1} className="text-xs font-medium text-primary disabled:text-muted" onClick={() => setExistingImages((current) => moveImage(current, index, 1))}>Later</button><button type="button" className="text-xs font-medium text-danger" onClick={() => { setRemovedImages((current) => [...current, image]); setExistingImages((current) => current.filter((_, imageIndex) => imageIndex !== index)); }}>Remove</button></div></div>)}</div>}
         {pendingImages.length > 0 && <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">{pendingImages.map((image, index) => <div key={`${image.file.name}-${index}`}><Image unoptimized src={image.previewUrl} alt={image.file.name} width={160} height={120} className="h-28 w-full rounded-md border border-border object-cover" /><p className="mt-1 truncate text-xs text-muted">{image.file.name}</p><input aria-label={`Alt text for new image ${index + 1}`} placeholder="Alt text" className={`${fieldClass} mt-2`} value={image.altText} onChange={(event) => setPendingImages((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, altText: event.target.value } : item))} /><div className="mt-2 flex flex-wrap gap-2"><button type="button" disabled={index === 0} className="text-xs font-medium text-primary disabled:text-muted" onClick={() => setPendingImages((current) => moveImage(current, index, -1))}>Earlier</button><button type="button" disabled={index === pendingImages.length - 1} className="text-xs font-medium text-primary disabled:text-muted" onClick={() => setPendingImages((current) => moveImage(current, index, 1))}>Later</button><button type="button" className="text-xs font-medium text-danger" onClick={() => removePendingImage(index)}>Remove</button></div></div>)}</div>}
-        <input type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,image/jpeg,image/png,image/gif,image/webp" className="block w-full text-sm disabled:cursor-not-allowed disabled:opacity-50 file:mr-4 file:rounded-md file:border file:border-border file:bg-surface file:px-3 file:py-2 file:font-medium" onChange={(event) => { selectImages(event.target.files); event.currentTarget.value = ""; }} />
+        <input type="file" multiple accept={imageAccept} className="block w-full text-sm disabled:cursor-not-allowed disabled:opacity-50 file:mr-4 file:rounded-md file:border file:border-border file:bg-surface file:px-3 file:py-2 file:font-medium" onChange={(event) => { selectImages(event.target.files); event.currentTarget.value = ""; }} />
         {imageError && <p className="mt-2 text-sm text-danger">{imageError}</p>}
         {submitStage?.includes("images") && <p className="mt-2 text-sm text-muted">{submitStage}</p>}
       </Section>
@@ -323,10 +406,32 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
               <Input id={`variant-sku-${index}`} label="SKU" required value={variant.sku} onChange={(event) => setVariants((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, sku: event.target.value } : item))} />
               <Input id={`variant-name-${index}`} label="Name" required value={variant.name} onChange={(event) => setVariants((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item))} />
               <Input id={`variant-price-${index}`} type="number" min="0" step="any" label="Price" value={variant.price} onChange={(event) => setVariants((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, price: event.target.value } : item))} />
-              <Input id={`variant-image-${index}`} label="Image URL" value={variant.imageUrl} onChange={(event) => setVariants((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, imageUrl: event.target.value } : item))} />
               <label className="flex items-center gap-2 pt-7 text-sm"><input type="checkbox" checked={variant.isActive} onChange={(event) => setVariants((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, isActive: event.target.checked } : item))} />Active</label></div>
+            <div className="mt-4">
+              <p className="mb-1.5 text-sm font-medium">Variant Image</p>
+              {(variant.previewUrl || variant.imageUrl) && <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <Image unoptimized src={variant.previewUrl || variant.imageUrl} alt={variant.pendingImage?.name || variant.name || `Variant ${index + 1}`} width={160} height={120} className="h-28 w-40 rounded-md border border-border object-cover" />
+                  <p className="mt-1 text-xs text-muted">{variant.pendingImage ? "New image preview" : "Current image"}</p>
+                </div>
+                {variant.pendingImage && variant.imageUrl && <p className="max-w-xs pb-1 text-xs text-muted">The current image will be preserved until you save.</p>}
+              </div>}
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <input id={`variant-image-${index}`} type="file" accept={imageAccept} disabled={submitting} className="sr-only" onChange={(event) => { selectVariantImage(index, event.target.files); event.currentTarget.value = ""; }} />
+                <label htmlFor={`variant-image-${index}`} aria-disabled={submitting} className={`inline-flex min-h-10 items-center rounded-md border border-border bg-surface px-4 text-sm font-semibold ${submitting ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>{variant.previewUrl || variant.imageUrl ? "Replace Image" : "Select Image"}</label>
+                {variant.pendingImage && <button type="button" disabled={submitting} className="text-sm font-medium text-danger disabled:cursor-not-allowed disabled:opacity-50" onClick={() => removePendingVariantImage(index)}>Remove</button>}
+              </div>
+              {variant.imageError && <p role="alert" className="mt-2 text-sm text-danger">{variant.imageError}</p>}
+            </div>
             <div className="mt-4 space-y-2"><p className="text-sm font-medium">Variant Attributes</p>{variant.attributes.map((attribute, attributeIndex) => <div key={attributeIndex} className="flex gap-2"><input aria-label="Attribute name" placeholder="Color" className={fieldClass} value={attribute.key} onChange={(event) => setVariants((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, attributes: item.attributes.map((entry, entryIndex) => entryIndex === attributeIndex ? { ...entry, key: event.target.value } : entry) } : item))} /><input aria-label="Attribute value" placeholder="Red" className={fieldClass} value={attribute.value} onChange={(event) => setVariants((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, attributes: item.attributes.map((entry, entryIndex) => entryIndex === attributeIndex ? { ...entry, value: event.target.value } : entry) } : item))} /><button type="button" className="text-sm text-danger" onClick={() => setVariants((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, attributes: item.attributes.filter((_, entryIndex) => entryIndex !== attributeIndex) } : item))}>Remove</button></div>)}<button type="button" className="text-sm font-medium text-primary" onClick={() => setVariants((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, attributes: [...item.attributes, { key: "", value: "" }] } : item))}>+ Add attribute pair</button></div>
-            <button type="button" className="mt-4 text-sm font-medium text-danger" onClick={() => setVariants((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Remove variant</button></Card>)}</div>
+            <button type="button" className="mt-4 text-sm font-medium text-danger" onClick={() => setVariants((current) => {
+              const removedVariant = current[index];
+              if (removedVariant.previewUrl) {
+                URL.revokeObjectURL(removedVariant.previewUrl);
+                variantPreviewUrls.current.delete(removedVariant.previewUrl);
+              }
+              return current.filter((_, itemIndex) => itemIndex !== index);
+            })}>Remove variant</button></Card>)}</div>
         <Button type="button" variant="secondary" className="mt-4" onClick={addVariant}>Add Variant</Button>
       </Section>
 
