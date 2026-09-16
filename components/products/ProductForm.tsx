@@ -28,6 +28,7 @@ import { clearCredentials } from "@/store/slices/authSlice";
 
 type VariantAttributeForm = { key: string; value: string };
 type VariantForm = {
+  _id?: string;
   sku: string;
   name: string;
   attributes: VariantAttributeForm[];

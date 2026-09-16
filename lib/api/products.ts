@@ -3,6 +3,7 @@ import { ApiError, apiRequest } from "./client";
 export type ProductStatus = "draft" | "active" | "inactive" | "archived";
 export interface ProductImage { url: string; altText?: string; position: number }
 export interface ProductVariant {
+  _id?: string;
   sku: string;
   name: string;
   attributes: Record<string, string>;
