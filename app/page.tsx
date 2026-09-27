@@ -2,11 +2,7 @@ import { AuthBoundary } from "@/components/auth/AuthBoundary";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { ProductStats } from "@/components/dashboard/ProductStats";
 import { CategoryStats } from "@/components/dashboard/CategoryStats";
-import { Card } from "@/components/ui/Card";
-
-const summaryItems = [
-  { label: "Orders", value: "—", helper: "All orders" },
-];
+import { OrderStats } from "@/components/dashboard/OrderStats";
 
 export default function HomePage() {
   return (
@@ -28,15 +24,7 @@ export default function HomePage() {
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <ProductStats />
             <CategoryStats />
-            {summaryItems.map((item) => (
-              <Card key={item.label}>
-                <p className="text-sm font-medium text-muted">{item.label}</p>
-                <p className="mt-3 text-3xl font-semibold tracking-tight">
-                  {item.value}
-                </p>
-                <p className="mt-2 text-xs text-muted">{item.helper}</p>
-              </Card>
-            ))}
+            <OrderStats />
           </div>
         </section>
       </DashboardShell>

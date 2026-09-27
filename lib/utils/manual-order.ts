@@ -1,4 +1,4 @@
-import type { CreateManualOrderPayload, ManualOrderAddress, OrderStatus, PaymentMethod, PaymentStatus } from "../api/orders";
+import type { AppliedDiscount, CreateManualOrderPayload, ManualOrderAddress, OrderStatus, PaymentMethod, PaymentStatus } from "../api/orders";
 import type { Product } from "../api/products";
 import { ApiError } from "../api/client";
 
@@ -7,11 +7,12 @@ export type ManualOrderForm = {
   customerName: string; phone: string; email: string;
   shipping: ManualOrderAddress; billing: ManualOrderAddress; sameBilling: boolean;
   items: ManualItem[]; discount: string; shippingFee: string;
-  paymentMethod: PaymentMethod; paymentStatus: PaymentStatus; transactionId: string; status: OrderStatus;
+  appliedDiscount: { enabled: boolean; discountId: string; title: string; discountMode: AppliedDiscount["discountMode"]; discountType: AppliedDiscount["discountType"]; value: string };
+  paymentMethod: PaymentMethod; paymentStatus: PaymentStatus; onlineAmount: string; codAmount: string; merchantOrderId: string; paidAt: string; transactionId: string; status: OrderStatus;
 };
 export const emptyAddress = (): ManualOrderAddress => ({ fullName: "", phone: "", email: "", addressLine1: "", addressLine2: "", city: "", state: "", postalCode: "", country: "India", landmark: "" });
 export const emptyItem = (key: number): ManualItem => ({ key, product: null, variantSku: "", quantity: "1", unitPrice: "" });
-export const initialManualOrder = (): ManualOrderForm => ({ customerName: "", phone: "", email: "", shipping: emptyAddress(), billing: emptyAddress(), sameBilling: true, items: [emptyItem(0)], discount: "0", shippingFee: "0", paymentMethod: "cod", paymentStatus: "pending", transactionId: "", status: "pending" });
+export const initialManualOrder = (): ManualOrderForm => ({ customerName: "", phone: "", email: "", shipping: emptyAddress(), billing: emptyAddress(), sameBilling: true, items: [emptyItem(0)], discount: "0", shippingFee: "0", appliedDiscount: { enabled: false, discountId: "", title: "", discountMode: "FLAT", discountType: "AMOUNT", value: "" }, paymentMethod: "cod", paymentStatus: "pending", onlineAmount: "", codAmount: "", merchantOrderId: "", paidAt: "", transactionId: "", status: "pending" });
 
 // Perform all arithmetic in paise, matching the backend's consistency checks.
 export function moneyInPaise(value: string) {
@@ -52,17 +53,52 @@ export function buildManualOrderPayload(form: ManualOrderForm): CreateManualOrde
   if (!form.items.length) throw new Error("Add at least one item.");
   const { pricing, itemSubtotals } = calculateManualPricing(form.items, form.discount, form.shippingFee);
   const shipping = cleanAddress(form.shipping, "shipping");
+  let appliedDiscount: AppliedDiscount | undefined;
+  if (form.appliedDiscount.enabled) {
+    const discountId = form.appliedDiscount.discountId.trim();
+    const title = form.appliedDiscount.title.trim();
+    if (!discountId || !title) throw new Error("Complete the applied discount ID and title.");
+    const value = moneyInPaise(form.appliedDiscount.value) / 100;
+    if (value < 1) throw new Error("Applied discount value must be at least 1.");
+    if (form.appliedDiscount.discountType === "PERCENTAGE" && value > 100) throw new Error("Percentage value must be between 1 and 100.");
+    const expectedDiscountPaise = form.appliedDiscount.discountType === "PERCENTAGE"
+      ? Math.round((Math.round(pricing.subtotal * 100) * value) / 100)
+      : Math.round(value * 100);
+    if (Math.round(pricing.discount * 100) !== expectedDiscountPaise) throw new Error("Discount amount must match the applied discount details.");
+    appliedDiscount = { discountId, title, discountMode: form.appliedDiscount.discountMode, discountType: form.appliedDiscount.discountType, value };
+  }
+  const grandTotalPaise = Math.round(pricing.grandTotal * 100);
+  let onlineAmountPaise: number;
+  let codAmountPaise: number;
+  if (form.paymentMethod === "cod") {
+    onlineAmountPaise = 0;
+    codAmountPaise = grandTotalPaise;
+  } else if (form.paymentMethod === "partial_cod") {
+    onlineAmountPaise = moneyInPaise(form.onlineAmount);
+    codAmountPaise = moneyInPaise(form.codAmount);
+    if (onlineAmountPaise <= 0 || codAmountPaise <= 0 || onlineAmountPaise + codAmountPaise !== grandTotalPaise) throw new Error("Partial COD amounts must be positive and add up to the grand total.");
+  } else {
+    onlineAmountPaise = grandTotalPaise;
+    codAmountPaise = 0;
+  }
+  const paidAtInput = form.paidAt.trim();
+  if (paidAtInput && form.paymentStatus !== "paid" && form.paymentStatus !== "refunded") throw new Error("Paid at is only valid for paid or refunded payments.");
+  const paidAtDate = paidAtInput ? new Date(paidAtInput) : undefined;
+  if (paidAtDate && Number.isNaN(paidAtDate.getTime())) throw new Error("Enter a valid paid at date and time.");
   return {
     customer: { customerName: form.customerName.trim(), guestPhone: form.phone.trim(), guestEmail: optionalEmail(form.email) },
     shipping, billing: form.sameBilling ? { ...shipping } : cleanAddress(form.billing, "billing"),
     items: form.items.map((item, index) => {
       const product = item.product;
-      if (!product || !/^[a-f\d]{24}$/i.test(product._id) || !product.name.trim()) throw new Error(`Select a product for item ${index + 1}.`);
+      if (!product || !product.productId.trim() || !product.name.trim()) throw new Error(`Select a product for item ${index + 1}.`);
       const variant = product.variants.find((entry) => entry.sku === item.variantSku && entry.isActive);
       if (product.variants.length && !variant) throw new Error(`Select an active variant for item ${index + 1}.`);
-      return { productId: product._id, name: product.name, slug: product.slug, imageUrl: variant?.imageUrl || product.images[0]?.url, variantId: variant?.sku, attributes: variant?.attributes, quantity: Number(item.quantity), unitPrice: moneyInPaise(item.unitPrice) / 100, subtotal: itemSubtotals[index] };
+      return { variantSnapshot: { sku: variant?.sku ?? product.productId, name: variant?.name ?? product.name, price: moneyInPaise(item.unitPrice) / 100, attributes: variant?.attributes ?? {}, ...(variant?.imageUrl || product.images[0]?.url ? { imageUrl: variant?.imageUrl || product.images[0]?.url } : {}) }, quantity: Number(item.quantity), subtotal: itemSubtotals[index] };
     }),
-    pricing, payment: { method: form.paymentMethod, status: form.paymentStatus, transactionId: form.transactionId.trim() || undefined }, status: form.status,
+    pricing,
+    ...(appliedDiscount ? { appliedDiscount } : {}),
+    payment: { method: form.paymentMethod, status: form.paymentStatus, onlineAmount: onlineAmountPaise / 100, codAmount: codAmountPaise / 100, ...(form.merchantOrderId.trim() ? { merchantOrderId: form.merchantOrderId.trim() } : {}), ...(paidAtDate ? { paidAt: paidAtDate.toISOString() } : {}), ...(form.transactionId.trim() ? { transactionId: form.transactionId.trim() } : {}) },
+    status: form.status,
   };
 }
 export function manualOrderError(error: unknown) {
