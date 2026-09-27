@@ -10,7 +10,7 @@ export const ORDER_STATUSES = [
   "returned",
   "refunded",
 ] as const;
-export const PAYMENT_METHODS = ["cod", "partial_cod", "upi"] as const;
+export const PAYMENT_METHODS = ["cod", "online", "partial_cod", "upi"] as const;
 export const PAYMENT_STATUSES = [
   "pending",
   "paid",
@@ -22,18 +22,42 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
+export type OrderVariantSnapshot = {
+  sku: string;
+  name: string;
+  price: number;
+  attributes?: Record<string, unknown>;
+  imageUrl?: string;
+};
+
 export type OrderItem = {
+  variantSnapshot: OrderVariantSnapshot;
+  quantity: number;
+  subtotal: number;
+  // Legacy response fields retained while older persisted orders are migrated.
   name?: string;
   productName?: string;
   variant?: string;
   variantName?: string;
   sku?: string;
-  quantity?: number;
   unitPrice?: number;
   price?: number;
-  subtotal?: number;
   imageUrl?: string;
   image?: { url?: string } | string;
+  attributes?: Record<string, unknown>;
+};
+
+export type AppliedDiscount = {
+  discountId: string;
+  title: string;
+  discountMode: "FLAT" | "UPTO";
+  discountType: "AMOUNT" | "PERCENTAGE";
+  value: number;
+};
+
+export type OrderTimelineEntry = {
+  status: OrderStatus;
+  timestamp: string;
 };
 
 export type Order = {
@@ -62,8 +86,15 @@ export type Order = {
   payment?: {
     method?: PaymentMethod;
     status?: PaymentStatus;
+    onlineAmount?: number;
+    codAmount?: number;
+    merchantOrderId?: string;
+    paidAt?: string;
+    transactionId?: string;
   };
+  appliedDiscount?: AppliedDiscount;
   status?: OrderStatus;
+  timeline?: OrderTimelineEntry[];
   createdAt?: string;
   updatedAt?: string;
 };
@@ -93,6 +124,8 @@ export type OrderListResponse = {
     totalPages: number;
   };
 };
+
+export type OrdersCountResponse = { count: number };
 
 export function getOrders(
   params: OrderQueryParams,
@@ -132,6 +165,13 @@ export type DeleteOrderResponse = {
 export type DeleteOrdersByCustomerResponse = {
   deletedCount: number;
 };
+
+export function getOrdersCount(token: string, signal?: AbortSignal) {
+  return apiRequest<OrdersCountResponse>("/orders/count", {
+    token,
+    signal,
+  });
+}
 
 export function updateOrderStatus(
   orderNumber: string,
@@ -195,18 +235,21 @@ export type CreateManualOrderPayload = {
   shipping: ManualOrderAddress;
   billing: ManualOrderAddress;
   items: {
-    productId: string;
-    variantId?: string;
-    name: string;
-    slug?: string;
-    imageUrl?: string;
+    variantSnapshot: OrderVariantSnapshot;
     quantity: number;
-    unitPrice: number;
     subtotal: number;
-    attributes?: Record<string, unknown>;
   }[];
   pricing: { subtotal: number; discount: number; shippingFee: number; grandTotal: number; currency: "INR" };
-  payment: { method: PaymentMethod; status: PaymentStatus; transactionId?: string };
+  appliedDiscount?: AppliedDiscount;
+  payment: {
+    method: PaymentMethod;
+    status: PaymentStatus;
+    onlineAmount: number;
+    codAmount: number;
+    merchantOrderId?: string;
+    paidAt?: string;
+    transactionId?: string;
+  };
   status: OrderStatus;
 };
 

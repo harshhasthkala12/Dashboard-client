@@ -33,12 +33,13 @@ describe("manual order checkout", () => {
     form.discount = "1";
     expect(() => buildManualOrderPayload(form)).toThrow(/Discount/);
   });
-  it("uses MongoDB product ID, copies shipping, and omits generated fields", () => {
+  it("uses the V2 variant snapshot, copies shipping, and omits generated fields", () => {
     const payload = JSON.parse(JSON.stringify(buildManualOrderPayload(validForm())));
     expect(Object.keys(payload).sort()).toEqual(["billing", "customer", "items", "payment", "pricing", "shipping", "status"]);
     expect(payload.customer).toEqual({ customerName: "Jane", guestPhone: "9876543210" });
     expect(payload.billing).toEqual(payload.shipping);
-    expect(payload.items[0]).toEqual({ productId: "507f1f77bcf86cd799439011", name: "Vase", slug: "vase", imageUrl: "https://example.com/vase.jpg", quantity: 3, unitPrice: 0.1, subtotal: 0.3 });
+    expect(payload.items[0]).toEqual({ variantSnapshot: { sku: "HHK-001", name: "Vase", price: 0.1, attributes: {}, imageUrl: "https://example.com/vase.jpg" }, quantity: 3, subtotal: 0.3 });
+    expect(payload.payment).toEqual({ method: "cod", status: "pending", onlineAmount: 0, codAmount: 0.3 });
   });
   it("requires separate billing only when the toggle is unchecked", () => {
     const form = validForm();
@@ -53,7 +54,7 @@ describe("manual order checkout", () => {
     form.items[0].product!.variants = [{ sku: "BLUE", name: "Blue", attributes: { color: "blue" }, isActive: true, imageUrl: "https://example.com/blue.jpg" }];
     expect(() => buildManualOrderPayload(form)).toThrow(/variant/);
     form.items[0].variantSku = "BLUE";
-    expect(buildManualOrderPayload(form).items[0]).toMatchObject({ variantId: "BLUE", attributes: { color: "blue" }, imageUrl: "https://example.com/blue.jpg" });
+    expect(buildManualOrderPayload(form).items[0]).toMatchObject({ variantSnapshot: { sku: "BLUE", name: "Blue", price: 0.1, attributes: { color: "blue" }, imageUrl: "https://example.com/blue.jpg" } });
     form.items[0].product!.variants[0].isActive = false;
     expect(() => buildManualOrderPayload(form)).toThrow(/variant/);
     form.items[0].product = null;
@@ -69,6 +70,28 @@ describe("manual order checkout", () => {
     form.email = "";
     form.shipping.email = "invalid";
     expect(() => buildManualOrderPayload(form)).toThrow(/email/);
+  });
+  it("sends expanded payment fields and validates partial COD", () => {
+    const form = validForm();
+    form.paymentMethod = "partial_cod";
+    form.onlineAmount = "0.10";
+    form.codAmount = "0.20";
+    form.paymentStatus = "paid";
+    form.merchantOrderId = "merchant-1";
+    form.transactionId = "txn-1";
+    form.paidAt = "2026-09-08T12:00";
+    expect(buildManualOrderPayload(form).payment).toMatchObject({ method: "partial_cod", status: "paid", onlineAmount: 0.1, codAmount: 0.2, merchantOrderId: "merchant-1", transactionId: "txn-1" });
+    expect(buildManualOrderPayload(form).payment.paidAt).toMatch(/^2026-09-08T/);
+    form.codAmount = "0.10";
+    expect(() => buildManualOrderPayload(form)).toThrow(/grand total/);
+  });
+  it("includes valid applied discount metadata", () => {
+    const form = validForm();
+    form.discount = "0.03";
+    form.appliedDiscount = { enabled: true, discountId: "DISC-1", title: "Ten percent", discountMode: "FLAT", discountType: "PERCENTAGE", value: "10" };
+    expect(buildManualOrderPayload(form).appliedDiscount).toEqual({ discountId: "DISC-1", title: "Ten percent", discountMode: "FLAT", discountType: "PERCENTAGE", value: 10 });
+    form.discount = "0.02";
+    expect(() => buildManualOrderPayload(form)).toThrow(/must match/);
   });
   it("posts the DTO to the authenticated manual orders endpoint", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ orderNumber: "HHK-20260908-0001" }), { status: 201 }));

@@ -13,6 +13,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return <Card><h3 className="mb-5 text-lg font-semibold">{title}</h3>{children}</Card>;
 }
 
+function paymentMethodLabel(value: string) {
+  if (value === "cod") return "COD";
+  if (value === "partial_cod") return "Partial COD";
+  if (value === "upi") return "UPI";
+  return formatEnumLabel(value);
+}
+
 function AddressFields({ prefix, value, onChange }: { prefix: string; value: ManualOrderAddress; onChange: (address: ManualOrderAddress) => void }) {
   const fields = [
     ["fullName", "Full name", true, "text"], ["phone", "Phone", true, "tel"], ["email", "Email (optional)", false, "email"],
@@ -74,10 +81,27 @@ export function ManualOrderModal({ token, onClose, onCreated }: { token: string;
           <Section title="Shipping address"><Button type="button" variant="secondary" className="mb-4 w-full sm:w-auto" onClick={() => setForm({ ...form, shipping: { ...form.shipping, fullName: form.customerName, phone: form.phone, email: form.email } })}>Use customer contact details</Button><AddressFields prefix="shipping" value={form.shipping} onChange={(shipping) => setForm({ ...form, shipping })} /></Section>
           <Section title="Billing address"><label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={form.sameBilling} onChange={(event) => setForm({ ...form, sameBilling: event.target.checked })} className="size-4 accent-primary" />Billing address same as shipping</label>{!form.sameBilling && <div className="mt-5"><AddressFields prefix="billing" value={form.billing} onChange={(billing) => setForm({ ...form, billing })} /></div>}</Section>
           <Section title="Order items"><div className="space-y-4">{form.items.map((item, index) => <ManualOrderItem key={item.key} item={item} index={index} token={token} disabled={submitting} canRemove={form.items.length > 1} onChange={(updated) => setForm((current) => ({ ...current, items: current.items.map((entry) => entry.key === item.key ? updated : entry) }))} onRemove={() => setForm((current) => ({ ...current, items: current.items.filter((entry) => entry.key !== item.key) }))} />)}</div><Button type="button" variant="secondary" className="mt-4 w-full sm:w-auto" onClick={() => { const item = emptyItem(nextKey.current++); setForm((current) => ({ ...current, items: [...current.items, item] })); }}>+ Add Item</Button></Section>
+          <Section title="Applied discount (optional)">
+            <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={form.appliedDiscount.enabled} onChange={(event) => setForm({ ...form, appliedDiscount: { ...form.appliedDiscount, enabled: event.target.checked } })} className="size-4 accent-primary" />Attach coupon metadata to this order</label>
+            {form.appliedDiscount.enabled && <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <Input id="manual-discount-id" label="Discount ID *" required value={form.appliedDiscount.discountId} onChange={(event) => setForm({ ...form, appliedDiscount: { ...form.appliedDiscount, discountId: event.target.value } })} />
+              <Input id="manual-discount-title" label="Coupon title *" required value={form.appliedDiscount.title} onChange={(event) => setForm({ ...form, appliedDiscount: { ...form.appliedDiscount, title: event.target.value } })} />
+              <label className="text-sm font-medium">Discount mode<select className={selectClass} value={form.appliedDiscount.discountMode} onChange={(event) => setForm({ ...form, appliedDiscount: { ...form.appliedDiscount, discountMode: event.target.value as typeof form.appliedDiscount.discountMode } })}><option value="FLAT">Flat</option><option value="UPTO">Up to</option></select></label>
+              <label className="text-sm font-medium">Discount type<select className={selectClass} value={form.appliedDiscount.discountType} onChange={(event) => setForm({ ...form, appliedDiscount: { ...form.appliedDiscount, discountType: event.target.value as typeof form.appliedDiscount.discountType } })}><option value="AMOUNT">Amount</option><option value="PERCENTAGE">Percentage</option></select></label>
+              <Input id="manual-discount-value" label={`Discount value${form.appliedDiscount.discountType === "PERCENTAGE" ? " (%)" : " (₹)"} *`} type="number" min="1" max={form.appliedDiscount.discountType === "PERCENTAGE" ? 100 : undefined} step="0.01" required value={form.appliedDiscount.value} onChange={(event) => setForm({ ...form, appliedDiscount: { ...form.appliedDiscount, value: event.target.value } })} />
+              <p className="self-end pb-2 text-xs text-muted">The summary discount must match these coupon details.</p>
+            </div>}
+          </Section>
           <Section title="Payment"><div className="grid gap-4 sm:grid-cols-2">
-            <label className="text-sm font-medium">Payment method<select className={selectClass} value={form.paymentMethod} onChange={(event) => setForm({ ...form, paymentMethod: event.target.value as typeof form.paymentMethod })}>{PAYMENT_METHODS.map((value) => <option key={value} value={value}>{value === "cod" ? "COD" : value === "partial_cod" ? "Partial COD" : "UPI"}</option>)}</select></label>
+            <label className="text-sm font-medium">Payment method<select className={selectClass} value={form.paymentMethod} onChange={(event) => setForm({ ...form, paymentMethod: event.target.value as typeof form.paymentMethod })}>{PAYMENT_METHODS.map((value) => <option key={value} value={value}>{paymentMethodLabel(value)}</option>)}</select></label>
             <label className="text-sm font-medium">Payment status<select className={selectClass} value={form.paymentStatus} onChange={(event) => setForm({ ...form, paymentStatus: event.target.value as typeof form.paymentStatus })}>{PAYMENT_STATUSES.map((value) => <option key={value} value={value}>{formatEnumLabel(value)}</option>)}</select></label>
+            {form.paymentMethod === "partial_cod" && <>
+              <Input id="manual-online-amount" label="Online amount (₹) *" type="number" min="0.01" step="0.01" required value={form.onlineAmount} onChange={(event) => setForm({ ...form, onlineAmount: event.target.value })} />
+              <Input id="manual-cod-amount" label="COD amount (₹) *" type="number" min="0.01" step="0.01" required value={form.codAmount} onChange={(event) => setForm({ ...form, codAmount: event.target.value })} />
+            </>}
+            <Input id="manual-merchant-order" label="Merchant order ID (optional)" value={form.merchantOrderId} onChange={(event) => setForm({ ...form, merchantOrderId: event.target.value })} />
             <Input id="manual-transaction" label="Transaction ID (optional)" value={form.transactionId} onChange={(event) => setForm({ ...form, transactionId: event.target.value })} />
+            {(form.paymentStatus === "paid" || form.paymentStatus === "refunded") && <Input id="manual-paid-at" label="Paid at (optional)" type="datetime-local" value={form.paidAt} onChange={(event) => setForm({ ...form, paidAt: event.target.value })} />}
           </div></Section>
           <Section title="Order status"><label className="text-sm font-medium">Status<select className={selectClass} value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as typeof form.status })}>{ORDER_STATUSES.map((value) => <option key={value} value={value}>{formatEnumLabel(value)}</option>)}</select></label></Section>
         </div>

@@ -12,14 +12,12 @@ import {
   PAYMENT_METHODS,
   PAYMENT_STATUSES,
   orderError,
-  updateOrderStatus,
   type Order,
   type OrderListResponse,
   type OrderQueryParams,
   type OrderStatus,
   type PaymentMethod,
   type PaymentStatus,
-  type UpdateOrderStatusPayload,
 } from "@/lib/api/orders";
 import { useAppSelector } from "@/store/hooks";
 import { ManualOrderModal } from "./ManualOrderModal";
@@ -29,7 +27,6 @@ import {
   PaymentStatusBadge,
 } from "./OrderBadges";
 import { OrderDialog } from "./OrderDialog";
-import { OrderStatusEditor } from "./OrderStatusEditor";
 
 const LIMIT = 20;
 type FilterForm = {
@@ -45,7 +42,7 @@ type FilterForm = {
   sort: "newest" | "oldest" | "highest" | "lowest";
 };
 type Notice = { kind: "success" | "error" | "info"; text: string };
-type Mutation = "status" | "delete" | "customer";
+type Mutation = "delete" | "customer";
 const emptyFilters: FilterForm = {
   search: "",
   from: "",
@@ -100,16 +97,6 @@ function formatDate(value?: string) {
     : "—";
 }
 
-function updatedOrder(order: Order, payload: UpdateOrderStatusPayload): Order {
-  return {
-    ...order,
-    status: payload.status ?? order.status,
-    payment: payload.paymentStatus
-      ? { ...order.payment, status: payload.paymentStatus }
-      : order.payment,
-  };
-}
-
 export function OrdersList() {
   const token = useAppSelector((state) => state.auth.accessToken);
   const [draft, setDraft] = useState<FilterForm>(emptyFilters);
@@ -121,7 +108,6 @@ export function OrdersList() {
   const [reloadCount, setReloadCount] = useState(0);
   const [manualOrderOpen, setManualOrderOpen] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
-  const [pendingStatus, setPendingStatus] = useState<Order | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Order | null>(null);
   const [deleteCustomerOpen, setDeleteCustomerOpen] = useState(false);
   const [customerName, setCustomerName] = useState("");
@@ -195,56 +181,6 @@ export function OrdersList() {
       total,
       totalPages: Math.ceil(total / current.pagination.limit),
     };
-  }
-
-  async function saveQuickStatus(payload: UpdateOrderStatusPayload) {
-    if (!token || !pendingStatus || mutationRef.current) return;
-    const target = pendingStatus;
-    mutationRef.current = true;
-    setBusy("status");
-    setNotice(null);
-    stopListRequest();
-    try {
-      await updateOrderStatus(target.orderNumber, payload, token);
-      const nextOrder = updatedOrder(target, payload);
-      const remainsVisible =
-        (!applied.status || nextOrder.status === applied.status) &&
-        (!applied.paymentStatus ||
-          nextOrder.payment?.status === applied.paymentStatus);
-      const total = remainsVisible
-        ? data?.pagination.total ?? 0
-        : Math.max(0, (data?.pagination.total ?? 1) - 1);
-      const lastPage = Math.max(1, Math.ceil(total / LIMIT));
-      setData((current) => {
-        if (!current) return current;
-        if (!remainsVisible) {
-          return {
-            ...current,
-            orders: current.orders.filter(
-              (entry) => entry.orderNumber !== target.orderNumber,
-            ),
-            pagination: updatePaginationAfterRemoval(current),
-          };
-        }
-        return {
-          ...current,
-          orders: current.orders.map((entry) =>
-            entry.orderNumber === target.orderNumber
-              ? updatedOrder(entry, payload)
-              : entry,
-          ),
-        };
-      });
-      setPendingStatus(null);
-      setNotice({
-        kind: "success",
-        text: `Order #${target.orderNumber} updated successfully.`,
-      });
-      if (!remainsVisible && page > lastPage) setPage(lastPage);
-    } finally {
-      mutationRef.current = false;
-      setBusy(null);
-    }
   }
 
   async function confirmDelete() {
@@ -360,7 +296,7 @@ export function OrdersList() {
       {loading && !data ? (
         <div className="rounded-lg border border-border bg-surface p-8 text-center text-sm text-muted">Loading orders...</div>
       ) : data?.orders.length ? (
-        <OrderResults orders={data.orders} loading={loading} actionsDisabled={actionsDisabled} onChangeStatus={setPendingStatus} onDelete={(order) => { setDialogError(null); setPendingDelete(order); }} />
+        <OrderResults orders={data.orders} loading={loading} actionsDisabled={actionsDisabled} onDelete={(order) => { setDialogError(null); setPendingDelete(order); }} />
       ) : !error ? (
         <div className="rounded-lg border border-border bg-surface p-10 text-center"><p className="font-medium">No orders found.</p>{hasFilters && <><p className="mt-1 text-sm text-muted">You can try clearing the filters.</p><Button variant="secondary" className="mt-4" onClick={resetFilters}>Clear Filters</Button></>}</div>
       ) : null}
@@ -369,8 +305,6 @@ export function OrdersList() {
         <div className="mt-4 flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between"><p className="text-muted">Showing {data.orders.length} of {data.pagination.total} orders</p><div className="flex items-center gap-3"><Button variant="secondary" disabled={loading || Boolean(busy) || data.pagination.page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</Button><span>Page {data.pagination.page} of {Math.max(data.pagination.totalPages, 1)}</span><Button variant="secondary" disabled={loading || Boolean(busy) || data.pagination.page >= data.pagination.totalPages} onClick={() => setPage((value) => value + 1)}>Next</Button></div></div>
       )}
 
-      {pendingStatus && <OrderDialog title={`Change Status · #${pendingStatus.orderNumber}`} busy={busy === "status"} onClose={() => setPendingStatus(null)}><OrderStatusEditor status={pendingStatus.status} paymentStatus={pendingStatus.payment?.status} onSave={saveQuickStatus} onCancel={() => setPendingStatus(null)} /></OrderDialog>}
-
       {pendingDelete && <OrderDialog title="Delete order?" busy={busy === "delete"} onClose={() => setPendingDelete(null)}><p className="text-sm text-muted">This will permanently delete this order.</p><dl className="mt-4 rounded-md border border-border p-4 text-sm"><div className="flex justify-between gap-4"><dt className="text-muted">Order Number</dt><dd className="font-medium">#{pendingDelete.orderNumber}</dd></div><div className="mt-3 flex justify-between gap-4"><dt className="text-muted">Customer Name</dt><dd className="text-right font-medium">{pendingDelete.customer?.customerName || "Guest customer"}</dd></div><div className="mt-3 flex justify-between gap-4"><dt className="text-muted">Grand Total</dt><dd className="font-medium">{formatAmount(pendingDelete.pricing?.grandTotal)}</dd></div></dl>{dialogError && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-danger">{dialogError}</p>}<div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end"><Button type="button" variant="secondary" autoFocus disabled={busy === "delete"} onClick={() => setPendingDelete(null)}>Cancel</Button><Button type="button" disabled={busy === "delete"} onClick={confirmDelete}>{busy === "delete" && <span aria-hidden="true" className="mr-2 size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}{busy === "delete" ? "Deleting..." : "Delete Order"}</Button></div></OrderDialog>}
 
       {deleteCustomerOpen && <OrderDialog title="Delete Customer Orders?" busy={busy === "customer"} onClose={() => { setDeleteCustomerOpen(false); setCustomerName(""); }}><form onSubmit={confirmDeleteByCustomer} aria-busy={busy === "customer"}><p className="mb-5 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-danger">This will permanently delete every order belonging to this customer.</p><Input id="delete-customer-name" label="Customer Name" autoFocus required maxLength={200} disabled={busy === "customer"} value={customerName} onChange={(event) => { setCustomerName(event.target.value); setDialogError(null); }} />{dialogError && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-danger">{dialogError}</p>}<div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end"><Button type="button" variant="secondary" disabled={busy === "customer"} onClick={() => { setDeleteCustomerOpen(false); setCustomerName(""); }}>Cancel</Button><Button type="submit" disabled={!customerName.trim() || busy === "customer"}>{busy === "customer" && <span aria-hidden="true" className="mr-2 size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}{busy === "customer" ? "Deleting..." : "Delete All Orders"}</Button></div></form></OrderDialog>}
@@ -378,10 +312,10 @@ export function OrdersList() {
   );
 }
 
-function OrderActions({ order, disabled, onChangeStatus, onDelete }: { order: Order; disabled: boolean; onChangeStatus: (order: Order) => void; onDelete: (order: Order) => void }) {
-  return <div className="flex flex-wrap items-center gap-2"><Link href={`/orders/${encodeURIComponent(order.orderNumber)}`} className="inline-flex min-h-10 items-center font-medium text-primary hover:underline">View</Link><Button type="button" variant="secondary" className="px-3" disabled={disabled} onClick={() => onChangeStatus(order)}>Change Status</Button><Button type="button" variant="secondary" className="px-3 text-danger" disabled={disabled} onClick={() => onDelete(order)}>Delete</Button></div>;
+function OrderActions({ order, disabled, onDelete }: { order: Order; disabled: boolean; onDelete: (order: Order) => void }) {
+  return <div className="flex flex-wrap items-center gap-2"><Link href={`/orders/${encodeURIComponent(order.orderNumber)}`} className="inline-flex min-h-10 items-center font-medium text-primary hover:underline">View</Link><Button type="button" variant="secondary" className="px-3 text-danger" disabled={disabled} onClick={() => onDelete(order)}>Delete</Button></div>;
 }
 
-function OrderResults({ orders, loading, actionsDisabled, onChangeStatus, onDelete }: { orders: Order[]; loading: boolean; actionsDisabled: boolean; onChangeStatus: (order: Order) => void; onDelete: (order: Order) => void }) {
-  return <><div className={`grid gap-3 md:hidden ${loading ? "opacity-60" : ""}`}>{orders.map((order) => <article key={order.orderNumber} className="rounded-lg border border-border bg-surface p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">#{order.orderNumber}</p><p className="mt-1 text-sm text-muted">{order.customer?.customerName || "Guest customer"}</p></div><OrderStatusBadge status={order.status} /></div><div className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><p className="text-xs text-muted">Total</p><p className="font-medium">{formatAmount(order.pricing?.grandTotal)}</p></div><div><p className="text-xs text-muted">Payment</p><p>{formatEnumLabel(order.payment?.method)}</p></div><div><p className="text-xs text-muted">Created</p><p>{formatDate(order.createdAt)}</p></div><div><PaymentStatusBadge status={order.payment?.status} /></div></div><div className="mt-4 border-t border-border pt-3"><OrderActions order={order} disabled={actionsDisabled} onChangeStatus={onChangeStatus} onDelete={onDelete} /></div></article>)}</div><div className="hidden overflow-x-auto rounded-lg border border-border bg-surface md:block"><table className="w-full min-w-295 text-left text-sm"><thead className="border-b border-border bg-background text-xs uppercase tracking-wide text-muted"><tr>{["Order", "Customer", "Contact", "Total", "Payment Method", "Payment Status", "Order Status", "Created", "Actions"].map((heading) => <th key={heading} className="px-4 py-3 font-semibold">{heading}</th>)}</tr></thead><tbody className={loading ? "opacity-60" : ""}>{orders.map((order) => <tr key={order.orderNumber} className="border-b border-border last:border-0"><td className="px-4 py-3 font-medium">#{order.orderNumber}</td><td className="px-4 py-3">{order.customer?.customerName || "Guest customer"}</td><td className="px-4 py-3 text-muted"><p>{order.customer?.guestEmail || "—"}</p><p>{order.customer?.guestPhone || ""}</p></td><td className="px-4 py-3 font-medium">{formatAmount(order.pricing?.grandTotal)}</td><td className="px-4 py-3">{formatEnumLabel(order.payment?.method)}</td><td className="px-4 py-3"><PaymentStatusBadge status={order.payment?.status} /></td><td className="px-4 py-3"><OrderStatusBadge status={order.status} /></td><td className="whitespace-nowrap px-4 py-3 text-muted">{formatDate(order.createdAt)}</td><td className="px-4 py-3"><OrderActions order={order} disabled={actionsDisabled} onChangeStatus={onChangeStatus} onDelete={onDelete} /></td></tr>)}</tbody></table></div></>;
+function OrderResults({ orders, loading, actionsDisabled, onDelete }: { orders: Order[]; loading: boolean; actionsDisabled: boolean; onDelete: (order: Order) => void }) {
+  return <><div className={`grid gap-3 md:hidden ${loading ? "opacity-60" : ""}`}>{orders.map((order) => <article key={order.orderNumber} className="rounded-lg border border-border bg-surface p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">#{order.orderNumber}</p><p className="mt-1 text-sm text-muted">{order.customer?.customerName || "Guest customer"}</p></div><OrderStatusBadge status={order.status} /></div><div className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><p className="text-xs text-muted">Total</p><p className="font-medium">{formatAmount(order.pricing?.grandTotal)}</p></div><div><p className="text-xs text-muted">Payment</p><p>{formatEnumLabel(order.payment?.method)}</p></div><div><p className="text-xs text-muted">Created</p><p>{formatDate(order.createdAt)}</p></div><div><PaymentStatusBadge status={order.payment?.status} /></div></div><div className="mt-4 border-t border-border pt-3"><OrderActions order={order} disabled={actionsDisabled} onDelete={onDelete} /></div></article>)}</div><div className="hidden overflow-x-auto rounded-lg border border-border bg-surface md:block"><table className="w-full min-w-295 text-left text-sm"><thead className="border-b border-border bg-background text-xs uppercase tracking-wide text-muted"><tr>{["Order", "Customer", "Contact", "Total", "Payment Method", "Payment Status", "Order Status", "Created", "Actions"].map((heading) => <th key={heading} className="px-4 py-3 font-semibold">{heading}</th>)}</tr></thead><tbody className={loading ? "opacity-60" : ""}>{orders.map((order) => <tr key={order.orderNumber} className="border-b border-border last:border-0"><td className="px-4 py-3 font-medium">#{order.orderNumber}</td><td className="px-4 py-3">{order.customer?.customerName || "Guest customer"}</td><td className="px-4 py-3 text-muted"><p>{order.customer?.guestEmail || "—"}</p><p>{order.customer?.guestPhone || ""}</p></td><td className="px-4 py-3 font-medium">{formatAmount(order.pricing?.grandTotal)}</td><td className="px-4 py-3">{formatEnumLabel(order.payment?.method)}</td><td className="px-4 py-3"><PaymentStatusBadge status={order.payment?.status} /></td><td className="px-4 py-3"><OrderStatusBadge status={order.status} /></td><td className="whitespace-nowrap px-4 py-3 text-muted">{formatDate(order.createdAt)}</td><td className="px-4 py-3"><OrderActions order={order} disabled={actionsDisabled} onDelete={onDelete} /></td></tr>)}</tbody></table></div></>;
 }
