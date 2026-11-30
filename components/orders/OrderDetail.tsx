@@ -4,7 +4,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
 import { ApiError } from "@/lib/api/client";
+import { formatOrderDetailsText } from "@/lib/utils/format-order-details-text";
 import {
   getOrder,
   updateOrderStatus,
@@ -62,6 +64,9 @@ export function OrderDetail({ orderNumber }: { orderNumber: string }) {
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [actionBusy, setActionBusy] = useState<"share" | "copy" | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -109,6 +114,80 @@ export function OrderDetail({ orderNumber }: { orderNumber: string }) {
     setNotice("Order status updated successfully.");
   }
 
+  async function shareOrder() {
+    if (!order || actionBusy) return;
+    setActionBusy("share");
+    setActionError(null);
+    setNotice(null);
+    try {
+      const filename = `order-${order.orderNumber}.txt`;
+      const blob = new Blob([formatOrderDetailsText(order)], { type: "text/plain;charset=utf-8" });
+      const file = new File([blob], filename, { type: blob.type });
+      let canShareFile = false;
+      try {
+        canShareFile = navigator.canShare?.({ files: [file] }) ?? false;
+      } catch {
+        // Browsers that reject the file probe can still download the text.
+      }
+      if (canShareFile && navigator.share) {
+        await navigator.share({ title: `Order #${order.orderNumber}`, files: [file] });
+        setNotice("Order shared successfully.");
+      } else {
+        const url = URL.createObjectURL(blob);
+        try {
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setNotice("Order text file downloaded.");
+        } finally {
+          window.setTimeout(() => URL.revokeObjectURL(url), 0);
+        }
+      }
+    } catch (cause) {
+      if (!(cause instanceof Error && cause.name === "AbortError")) {
+        setActionError("Could not share or download this order. Please try again.");
+      }
+    } finally {
+      setActionBusy(null);
+    }
+  }
+
+  async function copyOrder() {
+    if (!order || actionBusy) return;
+    setActionBusy("copy");
+    setActionError(null);
+    setNotice(null);
+    setCopied(false);
+    try {
+      const value = formatOrderDetailsText(order);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const input = document.createElement("textarea");
+        input.value = value;
+        input.setAttribute("readonly", "");
+        input.style.position = "fixed";
+        input.style.opacity = "0";
+        document.body.appendChild(input);
+        try {
+          input.select();
+          if (!document.execCommand("copy")) throw new Error("Clipboard copy failed");
+        } finally {
+          input.remove();
+        }
+      }
+      setCopied(true);
+      setNotice("Order details copied to clipboard.");
+    } catch {
+      setActionError("Could not copy order details. Check clipboard permissions and try again.");
+    } finally {
+      setActionBusy(null);
+    }
+  }
+
   const address = order.shipping ?? order.shippingAddress ?? order.address;
   const recipient =
     stringValue(address, "fullName") ??
@@ -152,10 +231,15 @@ export function OrderDetail({ orderNumber }: { orderNumber: string }) {
           </button>
         </div>
       )}
+      {actionError && <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-danger">{actionError}</div>}
       <Card>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div><p className="text-sm text-muted">Order</p><h1 className="mt-1 text-2xl font-semibold">#{order.orderNumber}</h1><p className="mt-2 text-sm text-muted">Created {formatDate(order.createdAt)}</p></div>
-          <OrderStatusBadge status={order.status} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="secondary" disabled={Boolean(actionBusy)} onClick={shareOrder}>{actionBusy === "share" ? "Sharing..." : "Share .txt"}</Button>
+            <Button type="button" variant="secondary" disabled={Boolean(actionBusy)} onClick={copyOrder}>{actionBusy === "copy" ? "Copying..." : copied ? "Copied" : "Copy details"}</Button>
+            <OrderStatusBadge status={order.status} />
+          </div>
         </div>
       </Card>
 
