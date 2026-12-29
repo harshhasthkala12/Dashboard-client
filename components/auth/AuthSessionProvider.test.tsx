@@ -8,7 +8,9 @@ import type { ReactNode } from "react";
 import { ApiError } from "@/lib/api/client";
 import { AuthSessionProvider } from "./AuthSessionProvider";
 import { GuestBoundary } from "./GuestBoundary";
+import { setStoredToken } from "@/lib/auth/storage";
 import authReducer from "@/store/slices/authSlice";
+import { setCredentials } from "@/store/slices/authSlice";
 
 const mocks = vi.hoisted(() => ({
   getCurrentAdmin: vi.fn(),
@@ -111,6 +113,39 @@ describe("AuthSessionProvider", () => {
 
     expect(store.getState().auth.accessToken).toBeNull();
     expect(store.getState().auth.isAuthenticated).toBe(false);
+  });
+
+  it("rechecks a newer token instead of restoring a stale verification result", async () => {
+    let resolveOld!: (admin: { email: string }) => void;
+    mocks.getCurrentAdmin
+      .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }))
+      .mockResolvedValueOnce({ email: "new@example.com" });
+    const { store } = renderSession();
+
+    setStoredToken("new-token");
+    store.dispatch(setCredentials({ accessToken: "new-token", email: "new@example.com" }));
+    await act(async () => { resolveOld({ email: "old@example.com" }); });
+
+    await screen.findByText("App content");
+    expect(mocks.getCurrentAdmin).toHaveBeenLastCalledWith("new-token", expect.any(AbortSignal));
+    expect(store.getState().auth.accessToken).toBe("new-token");
+  });
+
+  it("does not clear a newer token when an old verification returns 401", async () => {
+    let rejectOld!: (error: ApiError) => void;
+    mocks.getCurrentAdmin
+      .mockReturnValueOnce(new Promise((_, reject) => { rejectOld = reject; }))
+      .mockResolvedValueOnce({ email: "new@example.com" });
+    const { store } = renderSession();
+
+    setStoredToken("new-token");
+    store.dispatch(setCredentials({ accessToken: "new-token", email: "new@example.com" }));
+    await act(async () => { rejectOld(new ApiError(401, null)); });
+
+    await screen.findByText("App content");
+    expect(mocks.getCurrentAdmin).toHaveBeenLastCalledWith("new-token", expect.any(AbortSignal));
+    expect(window.localStorage.getItem("admin_access_token")).toBe("new-token");
+    expect(store.getState().auth.accessToken).toBe("new-token");
   });
 
   it("opens the guest login view without redirecting back or verifying the old token", async () => {

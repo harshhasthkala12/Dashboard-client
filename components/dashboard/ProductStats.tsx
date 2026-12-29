@@ -3,14 +3,12 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
-import { clearStoredAuth } from "@/lib/auth/storage";
+import { clearSessionForToken } from "@/lib/auth/session";
 import { getProductError, getProductStats, type ProductStats as ProductStatsData } from "@/lib/api/products";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { clearCredentials } from "@/store/slices/authSlice";
+import { useAppSelector } from "@/store/hooks";
 
 export function ProductStats() {
   const router = useRouter();
-  const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.auth.accessToken);
   const [stats, setStats] = useState<ProductStatsData | null>(null);
   const [error, setError] = useState(false);
@@ -23,15 +21,13 @@ export function ProductStats() {
       .catch((requestError: unknown) => {
         if (requestError instanceof DOMException && requestError.name === "AbortError") return;
         if (getProductError(requestError)?.code === "UNAUTHORIZED") {
-          clearStoredAuth();
-          dispatch(clearCredentials());
-          router.replace("/login");
+          if (clearSessionForToken(token)) router.replace("/login");
           return;
         }
         setError(true);
       });
     return () => controller.abort();
-  }, [dispatch, router, token]);
+  }, [router, token]);
 
   if (error) {
     return (

@@ -36,12 +36,20 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
     getCurrentAdmin(token, controller.signal)
       .then((admin) => {
         if (controller.signal.aborted) return;
+        if (getStoredToken() !== token) {
+          setRetryCount((count) => count + 1);
+          return;
+        }
         setStoredEmail(admin.email);
         dispatch(setCredentials({ accessToken: token, email: admin.email }));
         setStatus("ready");
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
+        if (getStoredToken() !== token) {
+          setRetryCount((count) => count + 1);
+          return;
+        }
         if (error instanceof ApiError && error.status === 401) {
           clearStoredAuth();
           dispatch(clearCredentials());

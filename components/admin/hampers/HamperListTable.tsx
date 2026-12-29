@@ -14,9 +14,8 @@ import {
   type HamperStatus,
   type HamperSummaryRecord,
 } from "@/lib/api/hampers";
-import { clearStoredAuth } from "@/lib/auth/storage";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { clearCredentials } from "@/store/slices/authSlice";
+import { clearSessionForToken } from "@/lib/auth/session";
+import { useAppSelector } from "@/store/hooks";
 
 const DEFAULT_QUERY: Required<Pick<HamperQueryParams, "page" | "limit" | "sortBy" | "sortOrder">> = {
   page: 1,
@@ -75,7 +74,6 @@ export function HamperListTable() {
 
 function HamperListContent({ query }: { query: HamperQueryParams }) {
   const router = useRouter();
-  const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.auth.accessToken);
   const [draft, setDraft] = useState(() => formFromQuery(query));
   const [data, setData] = useState<HampersResponse | null>(null);
@@ -87,10 +85,8 @@ function HamperListContent({ query }: { query: HamperQueryParams }) {
   const [message, setMessage] = useState<string | null>(null);
 
   const signOut = useCallback(() => {
-    clearStoredAuth();
-    dispatch(clearCredentials());
-    router.replace("/login");
-  }, [dispatch, router]);
+    if (token && clearSessionForToken(token)) router.replace("/login");
+  }, [router, token]);
 
   const loadHampers = useCallback((signal?: AbortSignal) => {
     if (!token) return;
