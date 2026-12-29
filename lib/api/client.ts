@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "./config";
+import { clearSessionForToken } from "@/lib/auth/session";
 
 type ApiRequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
@@ -66,6 +67,9 @@ export async function apiRequest<T>(
   const data = await parseResponse(response);
 
   if (!response.ok) {
+    if (response.status === 401 && token && base === "backend") {
+      clearSessionForToken(token);
+    }
     throw new ApiError(response.status, data);
   }
 

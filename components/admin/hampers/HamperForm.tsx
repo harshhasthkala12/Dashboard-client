@@ -21,10 +21,9 @@ import {
   uploadProductImages,
   type Product,
 } from "@/lib/api/products";
-import { clearStoredAuth } from "@/lib/auth/storage";
+import { clearSessionForToken } from "@/lib/auth/session";
 import { generateProductId, getFirebaseImagePath } from "@/lib/utils/product-id";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { clearCredentials } from "@/store/slices/authSlice";
+import { useAppSelector } from "@/store/hooks";
 import { HamperImages, type PendingHamperImage } from "./HamperImages";
 import { HamperProductCard } from "./HamperProductCard";
 import { HamperProductPicker } from "./HamperProductPicker";
@@ -60,7 +59,6 @@ function getSubmitError(error: unknown) {
 
 export function HamperForm({ hamperMongoId }: { hamperMongoId?: string }) {
   const router = useRouter();
-  const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.auth.accessToken);
   const isEdit = Boolean(hamperMongoId);
   const [loading, setLoading] = useState(isEdit);
@@ -84,10 +82,8 @@ export function HamperForm({ hamperMongoId }: { hamperMongoId?: string }) {
   const [submitStage, setSubmitStage] = useState<string | null>(null);
 
   const signOut = useCallback(() => {
-    clearStoredAuth();
-    dispatch(clearCredentials());
-    router.replace("/login");
-  }, [dispatch, router]);
+    if (token && clearSessionForToken(token)) router.replace("/login");
+  }, [router, token]);
 
   useEffect(() => {
     if (!hamperMongoId || !token) return;

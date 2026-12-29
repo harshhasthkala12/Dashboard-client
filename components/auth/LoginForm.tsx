@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { login, sendOtp } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
-import { generateOtp, verifyOtp } from "@/lib/auth/otp";
 import { setStoredEmail, setStoredToken } from "@/lib/auth/storage";
 import { useAppDispatch } from "@/store/hooks";
 import { setCredentials } from "@/store/slices/authSlice";
@@ -15,6 +14,7 @@ type LoginStep = "email" | "otp";
 
 function requestErrorMessage(error: unknown) {
   if (error instanceof ApiError && error.status === 400) return "Please enter a valid email address.";
+  if (error instanceof ApiError && error.status === 429) return "Sign-in is temporarily rate limited. Please wait and try again.";
   return "Something went wrong. Please try again.";
 }
 
@@ -23,8 +23,7 @@ export function LoginForm() {
   const dispatch = useAppDispatch();
   const [step, setStep] = useState<LoginStep>("email");
   const [email, setEmail] = useState("");
-  const [generatedOtp, setGeneratedOtp] = useState("");
-  const [otpCreatedAt, setOtpCreatedAt] = useState(0);
+  const [challengeId, setChallengeId] = useState("");
   const [enteredOtp, setEnteredOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,11 +36,15 @@ export function LoginForm() {
   }, [cooldown]);
 
   async function requestOtp(normalizedEmail: string) {
-    const nextOtp = generateOtp();
-    await sendOtp(normalizedEmail, nextOtp);
+    let response;
+    try {
+      response = await sendOtp(normalizedEmail, challengeId || undefined);
+    } catch (requestError) {
+      if (!(requestError instanceof ApiError && requestError.status === 401 && challengeId)) throw requestError;
+      response = await sendOtp(normalizedEmail);
+    }
     setEmail(normalizedEmail);
-    setGeneratedOtp(nextOtp);
-    setOtpCreatedAt(Date.now());
+    setChallengeId(response.challengeId);
     setEnteredOtp("");
     setStep("otp");
     setCooldown(60);
@@ -76,26 +79,22 @@ export function LoginForm() {
       setError("Invalid OTP");
       return;
     }
-    const result = verifyOtp(enteredOtp, generatedOtp, otpCreatedAt);
-    if (result === "expired") {
-      setError("OTP has expired. Please request a new OTP.");
-      return;
-    }
-    if (result === "invalid") {
-      setError("Invalid OTP");
-      return;
-    }
-
     setLoading(true);
     setError(null);
     try {
-      const response = await login(email);
+      const response = await login(email, challengeId, enteredOtp);
       setStoredToken(response.token);
       setStoredEmail(response.admin.email);
       dispatch(setCredentials({ accessToken: response.token, email: response.admin.email }));
       router.replace("/");
     } catch (loginError) {
-      setError(requestErrorMessage(loginError));
+      setError(loginError instanceof ApiError && loginError.status === 401
+        ? "Invalid or expired OTP. Please request a new OTP if needed."
+        : requestErrorMessage(loginError));
+      if (loginError instanceof ApiError && loginError.status === 502) {
+        setChallengeId("");
+        setCooldown(0);
+      }
     } finally {
       setLoading(false);
     }
@@ -103,8 +102,7 @@ export function LoginForm() {
 
   function handleChangeEmail() {
     setStep("email");
-    setGeneratedOtp("");
-    setOtpCreatedAt(0);
+    setChallengeId("");
     setEnteredOtp("");
     setError(null);
   }
