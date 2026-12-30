@@ -53,7 +53,21 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
 
   if (status !== "ready") {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-background p-6">
+      <main className="relative flex min-h-screen items-center justify-center bg-background p-6">
+        {status === "initializing" && (
+          <Button
+            type="button"
+            variant="secondary"
+            className="absolute right-6 top-6"
+            onClick={() => {
+              clearStoredAuth();
+              dispatch(clearCredentials());
+              window.location.replace("/login");
+            }}
+          >
+            Log out
+          </Button>
+        )}
         <div className="text-center">
           {status === "error" ? (
             <>
