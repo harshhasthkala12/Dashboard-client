@@ -15,8 +15,9 @@ import {
   type ProductsResponse,
   type ProductStatus,
 } from "@/lib/api/products";
-import { clearSessionForToken } from "@/lib/auth/session";
-import { useAppSelector } from "@/store/hooks";
+import { clearStoredAuth } from "@/lib/auth/storage";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { clearCredentials } from "@/store/slices/authSlice";
 
 const DEFAULT_QUERY: Required<
   Pick<ProductQueryParams, "page" | "limit" | "sortBy" | "sortOrder">
@@ -94,6 +95,7 @@ export function ProductsList() {
 
 function ProductsListContent({ query }: { query: ProductQueryParams }) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.auth.accessToken);
   const [draft, setDraft] = useState(() => formFromQuery(query));
   const [data, setData] = useState<ProductsResponse | null>(null);
@@ -134,7 +136,9 @@ function ProductsListContent({ query }: { query: ProductQueryParams }) {
       .catch((requestError: unknown) => {
         if (requestError instanceof DOMException && requestError.name === "AbortError") return;
         if (getProductError(requestError)?.code === "UNAUTHORIZED") {
-          if (clearSessionForToken(token)) router.replace("/login");
+          clearStoredAuth();
+          dispatch(clearCredentials());
+          router.replace("/login");
           return;
         }
         setError(true);
@@ -142,7 +146,7 @@ function ProductsListContent({ query }: { query: ProductQueryParams }) {
       .finally(() => {
         if (!signal?.aborted) setLoading(false);
       });
-  }, [query, router, token]);
+  }, [dispatch, query, router, token]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -193,7 +197,9 @@ function ProductsListContent({ query }: { query: ProductQueryParams }) {
     } catch (requestError) {
       const productError = getProductError(requestError);
       if (productError?.code === "UNAUTHORIZED") {
-        if (clearSessionForToken(token)) router.replace("/login");
+        clearStoredAuth();
+        dispatch(clearCredentials());
+        router.replace("/login");
       } else if (productError?.code === "PRODUCT_NOT_FOUND") {
         setMessage("Product was not found.");
       } else if (productError?.code === "PRODUCT_CONFLICT") {

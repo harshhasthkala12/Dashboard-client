@@ -8,7 +8,6 @@ export type Admin = {
 
 type SendOtpResponse = {
   message: string;
-  challengeId: string;
 };
 
 type LoginResponse = {
@@ -16,18 +15,18 @@ type LoginResponse = {
   admin: Admin;
 };
 
-export function sendOtp(email: string, challengeId?: string) {
+export function sendOtp(email: string, otp: string) {
   return apiRequest<SendOtpResponse>("/api/auth/send-otp", {
     method: "POST",
-    body: { email, challengeId },
+    body: { email, otp },
     base: "same-origin",
   });
 }
 
-export function login(email: string, challengeId: string, otp: string) {
+export function login(email: string) {
   return apiRequest<LoginResponse>("/api/auth/login", {
     method: "POST",
-    body: { email, challengeId, otp },
+    body: { email },
     base: "same-origin",
   });
 }

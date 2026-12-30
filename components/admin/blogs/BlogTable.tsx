@@ -14,8 +14,9 @@ import {
   type BlogListResponse,
   type BlogStatus,
 } from "@/lib/api/blogs";
-import { clearSessionForToken } from "@/lib/auth/session";
-import { useAppSelector } from "@/store/hooks";
+import { clearStoredAuth } from "@/lib/auth/storage";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { clearCredentials } from "@/store/slices/authSlice";
 import { BlogStatusBadge } from "./BlogStatusBadge";
 import { DeleteBlogDialog } from "./DeleteBlogDialog";
 
@@ -59,6 +60,7 @@ export function BlogTable() {
 
 function BlogTableContent({ query }: { query: BlogListQuery }) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.auth.accessToken);
   const [search, setSearch] = useState(query.search ?? "");
   const [data, setData] = useState<BlogListResponse | null>(null);
@@ -70,8 +72,10 @@ function BlogTableContent({ query }: { query: BlogListQuery }) {
   const [message, setMessage] = useState<string | null>(null);
 
   const signOut = useCallback(() => {
-    if (token && clearSessionForToken(token)) router.replace("/login");
-  }, [router, token]);
+    clearStoredAuth();
+    dispatch(clearCredentials());
+    router.replace("/login");
+  }, [dispatch, router]);
 
   const navigate = useCallback((next: BlogListQuery) => {
     router.push(`/admin/blogs?${queryString(next)}`);

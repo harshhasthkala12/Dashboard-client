@@ -22,8 +22,9 @@ import {
 } from "@/lib/api/products";
 import { getCategories, type Category } from "@/lib/api/categories";
 import { generateProductId, getFirebaseImagePath } from "@/lib/utils/product-id";
-import { clearSessionForToken } from "@/lib/auth/session";
-import { useAppSelector } from "@/store/hooks";
+import { clearStoredAuth } from "@/lib/auth/storage";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { clearCredentials } from "@/store/slices/authSlice";
 
 type VariantAttributeForm = { key: string; value: string };
 type VariantForm = {
@@ -78,6 +79,7 @@ function getSubmitError(error: unknown) {
 
 export function ProductForm({ productMongoId }: { productMongoId?: string }) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.auth.accessToken);
   const isEdit = Boolean(productMongoId);
   const [loading, setLoading] = useState(isEdit);
@@ -173,7 +175,9 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
           if (error instanceof DOMException && error.name === "AbortError") return;
           const productError = getProductError(error);
           if (productError?.code === "UNAUTHORIZED") {
-            if (clearSessionForToken(token)) router.replace("/login");
+            clearStoredAuth();
+            dispatch(clearCredentials());
+            router.replace("/login");
             return;
           }
           setLoadError(productError?.code === "PRODUCT_NOT_FOUND" ? "Product not found." : "Unable to load product.");
@@ -181,7 +185,7 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
         });
     }
     return () => controller.abort();
-  }, [productMongoId, router, token]);
+  }, [dispatch, productMongoId, router, token]);
 
   function selectImages(files: FileList | null) {
     if (!files) return;
@@ -363,7 +367,9 @@ export function ProductForm({ productMongoId }: { productMongoId?: string }) {
     } catch (error) {
       const productError = getProductError(error);
       if (productError?.code === "UNAUTHORIZED") {
-        if (clearSessionForToken(token)) router.replace("/login");
+        clearStoredAuth();
+        dispatch(clearCredentials());
+        router.replace("/login");
       }
       setFormError(productError ? getSubmitError(error) : error instanceof Error ? error.message : getSubmitError(error));
       setSubmitting(false);

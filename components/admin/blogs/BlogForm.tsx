@@ -19,9 +19,10 @@ import {
   type CreateBlogPayload,
 } from "@/lib/api/blogs";
 import { deleteProductImage, uploadProductImages } from "@/lib/api/products";
-import { clearSessionForToken } from "@/lib/auth/session";
+import { clearStoredAuth } from "@/lib/auth/storage";
 import { generateProductId, getFirebaseImagePath } from "@/lib/utils/product-id";
-import { useAppSelector } from "@/store/hooks";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { clearCredentials } from "@/store/slices/authSlice";
 import { BlogComments } from "./BlogComments";
 import { BlogImageUpload, type PendingBlogImage } from "./BlogImageUpload";
 import { BlogRichTextEditor } from "./BlogRichTextEditor";
@@ -85,6 +86,7 @@ function getSaveError(error: unknown) {
 
 export function BlogForm({ blogMongoId }: { blogMongoId?: string }) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.auth.accessToken);
   const isEdit = Boolean(blogMongoId);
   const imageOwnerIdRef = useRef<string | null>(null);
@@ -113,8 +115,10 @@ export function BlogForm({ blogMongoId }: { blogMongoId?: string }) {
   const [deleting, setDeleting] = useState(false);
 
   const signOut = useCallback(() => {
-    if (token && clearSessionForToken(token)) router.replace("/login");
-  }, [router, token]);
+    clearStoredAuth();
+    dispatch(clearCredentials());
+    router.replace("/login");
+  }, [dispatch, router]);
 
   useEffect(() => {
     if (!blogMongoId || !token) return;
