@@ -395,8 +395,8 @@ All canonical Product types live in `lib/api/products.ts`.
 | `seo` | `ProductSeo` | Stored SEO content; not rendered into dashboard metadata. | Yes |
 | `status` | `ProductStatus` | `draft`, `active`, `inactive`, or `archived`. | Yes |
 | `tags` | `string[]` | Catalog tags, entered as comma-separated text. | Yes |
-| `ratings` | `ProductRating` | Average/distribution read model. Not displayed in this module. | No |
-| `reviewCount` | `number` | Review count read model. Not displayed here. | No |
+| `rating` | `number` | Average product review rating. | No |
+| `review_id` | `string[]` | Review IDs; details are loaded from the reviews endpoint. | No |
 | `isAvailable` | `boolean` | Administrative availability flag and filter. | Yes |
 | `isFeatured` | `boolean` | Featured flag and filter. | Yes |
 | `createdAt` | `string` | Timestamp and supported list sort key. | No |
@@ -440,10 +440,6 @@ interface ProductSeo {
   canonicalUrl?: string;
 }
 
-interface ProductRating {
-  average: number;
-  distribution: Record<string, number>;
-}
 ```
 
 | Nested field | Purpose |
@@ -459,7 +455,6 @@ interface ProductRating {
 | `ProductAttribute.name` / `values` | A Product-wide attribute and its allowed/descriptive values. |
 | `ProductCustomization.*` | Independent feature flags; no dependent frontend rules. |
 | `ProductSeo.keywords` | Always an array, even when empty. Other SEO members are optional. |
-| `ProductRating.distribution` | String-keyed rating counts; exact keys are not constrained by the frontend. |
 
 ### Write/query/response types
 
@@ -534,8 +529,8 @@ type PendingImage = { file: File; previewUrl: string; altText: string };
   },
   "status": "active",
   "tags": ["gift", "handmade"],
-  "ratings": { "average": 4.8, "distribution": { "5": 18, "4": 3 } },
-  "reviewCount": 21,
+  "rating": 4.8,
+  "review_id": ["507f1f77bcf86cd799439012"],
   "isAvailable": true,
   "isFeatured": true,
   "createdAt": "2026-09-01T10:00:00.000Z",

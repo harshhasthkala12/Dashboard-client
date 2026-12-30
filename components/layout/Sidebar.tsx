@@ -18,6 +18,7 @@ const navigationItems = [
   { label: "Categories", href: "/categories" },
   { label: "Orders", href: "/orders" },
   { label: "Customers", href: "/customers" },
+  { label: "Reviews", href: "/reviews" },
   { label: "Discounts", href: "/discounts" },
 ];
 

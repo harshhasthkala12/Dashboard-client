@@ -1,7 +1,7 @@
 import { API_BASE_URL } from "./config";
 
 type ApiRequestOptions = {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown | FormData;
   token?: string;
   signal?: AbortSignal;
