@@ -6,8 +6,9 @@ export type Admin = {
   isVerified?: boolean;
 };
 
-type SendOtpResponse = {
+export type SendOtpResponse = {
   message: string;
+  challengeId: string;
 };
 
 type LoginResponse = {
@@ -15,18 +16,18 @@ type LoginResponse = {
   admin: Admin;
 };
 
-export function sendOtp(email: string, otp: string) {
+export function sendOtp(email: string, challengeId?: string) {
   return apiRequest<SendOtpResponse>("/api/auth/send-otp", {
     method: "POST",
-    body: { email, otp },
+    body: { email, ...(challengeId ? { challengeId } : {}) },
     base: "same-origin",
   });
 }
 
-export function login(email: string) {
+export function login(email: string, challengeId: string, otp: string) {
   return apiRequest<LoginResponse>("/api/auth/login", {
     method: "POST",
-    body: { email },
+    body: { email, challengeId, otp },
     base: "same-origin",
   });
 }

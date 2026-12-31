@@ -1,29 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const issueBackendToken = vi.hoisted(() => vi.fn());
-vi.mock("../../../../lib/server/auth/backend", () => ({ issueBackendToken }));
-vi.mock("../../../../lib/server/auth/config", () => ({
-  getAdminEmails: () => new Set(["admin@example.com"]),
-}));
-
+vi.mock("../../../../lib/server/auth/backend", () => ({ issueBackendToken, BackendAuthError: class BackendAuthError extends Error { constructor(public status: number) { super(); } } }));
+vi.mock("../../../../lib/server/auth/config", () => ({ getAdminEmails: () => new Set(["admin@example.com"]) }));
 import { POST } from "./route";
-
-describe("POST /api/auth/login", () => {
+import { BackendAuthError } from "../../../../lib/server/auth/backend";
+const id = "123e4567-e89b-42d3-a456-426614174000";
+const request = (body: object) => new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify(body) });
+describe("login", () => {
   beforeEach(() => { vi.clearAllMocks(); issueBackendToken.mockResolvedValue("jwt"); });
-
-  it("requests and returns a NestJS token for an authorized email", async () => {
-    const response = await POST(new Request("http://localhost/api/auth/login", {
-      method: "POST", body: JSON.stringify({ email: " ADMIN@example.com " }),
-    }));
-    expect(issueBackendToken).toHaveBeenCalledWith("admin@example.com");
+  it("issues JWT only after backend verification", async () => {
+    const response = await POST(request({ email: " ADMIN@example.com ", challengeId: id, otp: "000123" }));
+    expect(issueBackendToken).toHaveBeenCalledWith("admin@example.com", id, "000123");
     expect(await response.json()).toEqual({ token: "jwt", admin: { email: "admin@example.com" } });
   });
-
-  it("does not call NestJS for an unauthorized email", async () => {
-    const response = await POST(new Request("http://localhost/api/auth/login", {
-      method: "POST", body: JSON.stringify({ email: "other@example.com" }),
-    }));
-    expect(response.status).toBe(401);
+  it.each([{ email: "admin@example.com" }, { email: "admin@example.com", challengeId: "bad", otp: "123456" }, { email: "admin@example.com", challengeId: id }, { email: "admin@example.com", challengeId: id, otp: "12345" }])("rejects incomplete login", async body => {
+    expect((await POST(request(body))).status).toBe(400); expect(issueBackendToken).not.toHaveBeenCalled();
+  });
+  it("rejects unauthorized email", async () => {
+    expect((await POST(request({ email: "other@example.com", challengeId: id, otp: "123456" }))).status).toBe(401);
     expect(issueBackendToken).not.toHaveBeenCalled();
+  });
+  it.each([401, 429, 503])("preserves relevant upstream failure %i", async status => {
+    issueBackendToken.mockRejectedValue(new BackendAuthError(status));
+    const response = await POST(request({ email: "admin@example.com", challengeId: id, otp: "123456" }));
+    expect(response.status).toBe(status);
+    expect((await response.json()).token).toBeUndefined();
   });
 });
