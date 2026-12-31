@@ -1,6 +1,6 @@
 import { ApiError, apiRequest } from "./client";
 
-export type ReviewImage = { url: string; altText?: string };
+export type ReviewImage = string;
 export type ReviewProduct = {
   _id: string;
   productId: string;
@@ -14,6 +14,7 @@ export type Review = {
   rating: number;
   comment: string;
   images: ReviewImage[];
+  status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
   updatedAt: string;
 };
@@ -81,6 +82,13 @@ export function deleteReview(id: string, token: string) {
     `/reviews/${encodeURIComponent(id)}`,
     { method: "DELETE", token },
   );
+}
+export function moderateReview(id: string, status: 'approved' | 'rejected', token: string) {
+  return apiRequest<ReviewWriteResult>(`/reviews/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    body: { status },
+    token,
+  });
 }
 export function uploadReviewImages(files: File[], token: string) {
   const body = new FormData();

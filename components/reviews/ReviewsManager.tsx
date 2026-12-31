@@ -9,6 +9,7 @@ import {
   createReview,
   deleteReview,
   getReviews,
+  moderateReview,
   reviewError,
   updateReview,
   uploadReviewImages,
@@ -167,7 +168,7 @@ export function ReviewsManager() {
         : { images: [] };
       const allImages = [
         ...images,
-        ...uploaded.images.map((image) => ({ url: image.url })),
+        ...uploaded.images.map((image) => image.url),
       ];
       if (editing)
         await updateReview(
@@ -326,15 +327,15 @@ export function ReviewsManager() {
             {images.map((image) => (
               <button
                 type="button"
-                key={image.url}
+                key={image}
                 className="underline"
                 onClick={() =>
                   setImages((current) =>
-                    current.filter((item) => item.url !== image.url),
+                    current.filter((item) => item !== image),
                   )
                 }
               >
-                Remove {image.altText || "image"}
+                Remove image
               </button>
             ))}
           </div>
@@ -392,6 +393,7 @@ export function ReviewsManager() {
                     "Customer",
                     "Product",
                     "Rating",
+                    "Status",
                     "Comment",
                     "Created",
                     "Actions",
@@ -415,6 +417,7 @@ export function ReviewsManager() {
                       {review.product_id?.name ?? "Unknown product"}
                     </td>
                     <td className="px-4 py-3">{review.rating}/5</td>
+                    <td className="px-4 py-3">{review.status}</td>
                     <td className="max-w-sm px-4 py-3">
                       <p className="line-clamp-3">{review.comment}</p>
                     </td>
@@ -430,6 +433,8 @@ export function ReviewsManager() {
                         >
                           Edit
                         </Button>
+                        {review.status !== 'approved' && <Button type="button" variant="secondary" onClick={async () => { if (!token) return; try { await moderateReview(review._id, 'approved', token); setRefresh((value) => value + 1); } catch (cause) { setActionError(reviewError(cause)); } }}>Approve</Button>}
+                        {review.status !== 'rejected' && <Button type="button" variant="secondary" onClick={async () => { if (!token) return; try { await moderateReview(review._id, 'rejected', token); setRefresh((value) => value + 1); } catch (cause) { setActionError(reviewError(cause)); } }}>Reject</Button>}
                         <Button
                           type="button"
                           variant="secondary"
