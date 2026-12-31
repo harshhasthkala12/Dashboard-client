@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { login, sendOtp } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
-import { generateOtp, verifyOtp } from "@/lib/auth/otp";
 import { setStoredEmail, setStoredToken } from "@/lib/auth/storage";
 import { useAppDispatch } from "@/store/hooks";
 import { setCredentials } from "@/store/slices/authSlice";
@@ -14,8 +13,12 @@ import { setCredentials } from "@/store/slices/authSlice";
 type LoginStep = "email" | "otp";
 
 function requestErrorMessage(error: unknown) {
-  if (error instanceof ApiError && error.status === 400) return "Please enter a valid email address.";
-  return "Something went wrong. Please try again.";
+  if (error instanceof ApiError) {
+    if (error.status === 400) return "Invalid request. Check your email and OTP.";
+    if (error.status === 401) return "Invalid or expired OTP. Request a new OTP.";
+    if (error.status === 429) return "Please wait before trying again.";
+  }
+  return "Service temporarily unavailable. Please try again.";
 }
 
 export function LoginForm() {
@@ -23,8 +26,7 @@ export function LoginForm() {
   const dispatch = useAppDispatch();
   const [step, setStep] = useState<LoginStep>("email");
   const [email, setEmail] = useState("");
-  const [generatedOtp, setGeneratedOtp] = useState("");
-  const [otpCreatedAt, setOtpCreatedAt] = useState(0);
+  const [challengeId, setChallengeId] = useState("");
   const [enteredOtp, setEnteredOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,12 +38,10 @@ export function LoginForm() {
     return () => window.clearInterval(timer);
   }, [cooldown]);
 
-  async function requestOtp(normalizedEmail: string) {
-    const nextOtp = generateOtp();
-    await sendOtp(normalizedEmail, nextOtp);
+  async function requestOtp(normalizedEmail: string, existingChallengeId?: string) {
+    const response = await sendOtp(normalizedEmail, existingChallengeId);
     setEmail(normalizedEmail);
-    setGeneratedOtp(nextOtp);
-    setOtpCreatedAt(Date.now());
+    setChallengeId(response.challengeId);
     setEnteredOtp("");
     setStep("otp");
     setCooldown(60);
@@ -65,8 +65,15 @@ export function LoginForm() {
     if (loading || cooldown > 0) return;
     setLoading(true);
     setError(null);
-    try { await requestOtp(email); }
-    catch (requestError) { setError(requestErrorMessage(requestError)); }
+    try { await requestOtp(email, challengeId); }
+    catch (requestError) {
+      if (requestError instanceof ApiError && requestError.status === 401) {
+        setChallengeId("");
+        setStep("email");
+      }
+      if (requestError instanceof ApiError && requestError.status === 429) setCooldown(60);
+      setError(requestErrorMessage(requestError));
+    }
     finally { setLoading(false); }
   }
 
@@ -76,20 +83,10 @@ export function LoginForm() {
       setError("Invalid OTP");
       return;
     }
-    const result = verifyOtp(enteredOtp, generatedOtp, otpCreatedAt);
-    if (result === "expired") {
-      setError("OTP has expired. Please request a new OTP.");
-      return;
-    }
-    if (result === "invalid") {
-      setError("Invalid OTP");
-      return;
-    }
-
     setLoading(true);
     setError(null);
     try {
-      const response = await login(email);
+      const response = await login(email, challengeId, enteredOtp);
       setStoredToken(response.token);
       setStoredEmail(response.admin.email);
       dispatch(setCredentials({ accessToken: response.token, email: response.admin.email }));
@@ -103,8 +100,8 @@ export function LoginForm() {
 
   function handleChangeEmail() {
     setStep("email");
-    setGeneratedOtp("");
-    setOtpCreatedAt(0);
+    setChallengeId("");
+    setCooldown(0);
     setEnteredOtp("");
     setError(null);
   }

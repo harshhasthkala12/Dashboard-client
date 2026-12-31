@@ -1,37 +1,35 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const sendOtpEmail = vi.hoisted(() => vi.fn());
-vi.mock("../../../../lib/server/auth/config", () => ({
-  getAdminEmails: () => new Set(["admin@example.com"]),
-}));
+const { createBackendChallenge, cancelBackendChallenge, sendOtpEmail, randomInt } = vi.hoisted(() => ({ createBackendChallenge: vi.fn(), cancelBackendChallenge: vi.fn(), sendOtpEmail: vi.fn(), randomInt: vi.fn() }));
+vi.mock("node:crypto", async (importOriginal) => ({ ...await importOriginal<typeof import("node:crypto")>(), randomInt }));
+vi.mock("../../../../lib/server/auth/backend", () => ({ createBackendChallenge, cancelBackendChallenge, BackendAuthError: class BackendAuthError extends Error { constructor(public status: number) { super(); } } }));
+vi.mock("../../../../lib/server/auth/config", () => ({ getAdminEmails: () => new Set(["admin@example.com"]) }));
 vi.mock("../../../../lib/server/auth/mailer", () => ({ sendOtpEmail }));
-
 import { POST } from "./route";
-
-const request = (email: unknown, otp: unknown) => new Request("http://localhost/api/auth/send-otp", {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, otp }),
-});
-
-describe("POST /api/auth/send-otp", () => {
-  beforeEach(() => { vi.clearAllMocks(); sendOtpEmail.mockResolvedValue(undefined); });
-
-  it("sends the frontend-generated OTP to an authorized email", async () => {
-    const response = await POST(request(" ADMIN@example.com ", "483921"));
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ message: "OTP sent" });
-    expect(sendOtpEmail).toHaveBeenCalledWith("admin@example.com", "483921");
+import { BackendAuthError } from "../../../../lib/server/auth/backend";
+const id = "123e4567-e89b-42d3-a456-426614174000";
+const request = (body: object) => new Request("http://localhost/api/auth/send-otp", { method: "POST", body: JSON.stringify(body) });
+describe("send OTP", () => {
+  beforeEach(() => { vi.clearAllMocks(); randomInt.mockReturnValue(123); createBackendChallenge.mockResolvedValue(id); sendOtpEmail.mockResolvedValue(undefined); cancelBackendChallenge.mockResolvedValue(undefined); });
+  it("generates on server and never returns the OTP", async () => {
+    const response = await POST(request({ email: " ADMIN@example.com ", otp: "999999" }));
+    expect(createBackendChallenge).toHaveBeenCalledWith("admin@example.com", "000123", undefined);
+    expect(sendOtpEmail).toHaveBeenCalledWith("admin@example.com", "000123");
+    expect(await response.json()).toEqual({ message: "If this email is authorized, an OTP has been sent.", challengeId: id });
   });
-
-  it("uses a generic response and sends no mail for an unauthorized email", async () => {
-    const response = await POST(request("other@example.com", "483921"));
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ message: "If this email is authorized, an OTP has been sent." });
-    expect(sendOtpEmail).not.toHaveBeenCalled();
+  it("returns an unusable challenge for unauthorized email", async () => {
+    const response = await POST(request({ email: "other@example.com" }));
+    expect((await response.json()).challengeId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(createBackendChallenge).not.toHaveBeenCalled(); expect(sendOtpEmail).not.toHaveBeenCalled();
   });
-
-  it("rejects an invalid email or OTP", async () => {
-    expect((await POST(request("bad-email", "483921"))).status).toBe(400);
-    expect((await POST(request("admin@example.com", "123"))).status).toBe(400);
-    expect(sendOtpEmail).not.toHaveBeenCalled();
+  it("passes resend ID and preserves cooldown", async () => {
+    await POST(request({ email: "admin@example.com", challengeId: id }));
+    expect(createBackendChallenge).toHaveBeenCalledWith("admin@example.com", "000123", id);
+    createBackendChallenge.mockRejectedValue(new BackendAuthError(429));
+    expect((await POST(request({ email: "admin@example.com", challengeId: id }))).status).toBe(429);
+  });
+  it("cancels a challenge when SMTP fails", async () => {
+    sendOtpEmail.mockRejectedValue(new Error("smtp"));
+    expect((await POST(request({ email: "admin@example.com" }))).status).toBe(503);
+    expect(cancelBackendChallenge).toHaveBeenCalledWith(id);
   });
 });
