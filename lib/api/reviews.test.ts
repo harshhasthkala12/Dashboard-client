@@ -3,6 +3,7 @@ import {
   createReview,
   deleteReview,
   getReviews,
+  moderateReview,
   updateReview,
   uploadReviewImages,
 } from "./reviews";
@@ -49,6 +50,17 @@ describe("admin reviews API", () => {
     expect(new URL(fetchMock.mock.calls[0][0]).pathname).toBe("/reviews/review%2Fid");
     expect(fetchMock.mock.calls[0][1].method).toBe("PUT");
     expect(fetchMock.mock.calls[1][1].method).toBe("DELETE");
+  });
+
+  it("approves a review through the authenticated status route", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await moderateReview("review/id", "approved", "token");
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(new URL(url).pathname).toBe("/reviews/review%2Fid/status");
+    expect(options.method).toBe("PATCH");
+    expect(JSON.parse(options.body)).toEqual({ status: "approved" });
+    expect(options.headers.get("Authorization")).toBe("Bearer token");
   });
 
   it("uploads images as multipart data with the dashboard token", async () => {
