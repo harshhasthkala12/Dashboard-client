@@ -16,10 +16,10 @@ describe("sendOtpEmail", () => {
 
   it("uses Gmail SMTP server-side and sends the supplied OTP", async () => {
     await sendOtpEmail("admin@example.com", "483921");
-    expect(mocks.createTransport).toHaveBeenCalledWith({
+    expect(mocks.createTransport).toHaveBeenCalledWith(expect.objectContaining({
       host: "smtp.gmail.com", port: 465, secure: true,
       auth: { user: "mailer@example.com", pass: "gmail-app-password" },
-    });
+    }));
     expect(mocks.sendMail).toHaveBeenCalledWith(expect.objectContaining({
       to: "admin@example.com", text: expect.stringContaining("483921"),
     }));

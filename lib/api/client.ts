@@ -1,11 +1,13 @@
 import { API_BASE_URL } from "./config";
 
-type ApiRequestOptions = {
+export type ApiRequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown | FormData;
   token?: string;
   signal?: AbortSignal;
   base?: "backend" | "same-origin";
+  requestId?: string;
+  onResponse?: (response: Response) => void;
 };
 
 export class ApiError extends Error {
@@ -40,7 +42,7 @@ async function parseResponse(response: Response): Promise<unknown> {
 
 export async function apiRequest<T>(
   path: string,
-  { method = "GET", body, token, signal, base = "backend" }: ApiRequestOptions = {},
+  { method = "GET", body, token, signal, base = "backend", requestId, onResponse }: ApiRequestOptions = {},
 ): Promise<T> {
   const headers = new Headers({ Accept: "application/json" });
 
@@ -51,6 +53,8 @@ export async function apiRequest<T>(
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
+
+  if (requestId) headers.set("X-Request-ID", requestId);
 
   const response = await fetch(createApiUrl(path, base), {
     method,
@@ -63,6 +67,7 @@ export async function apiRequest<T>(
           : JSON.stringify(body),
     signal,
   });
+  onResponse?.(response);
   const data = await parseResponse(response);
 
   if (!response.ok) {

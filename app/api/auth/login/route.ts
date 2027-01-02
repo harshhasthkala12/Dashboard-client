@@ -1,26 +1,27 @@
-import { NextResponse } from "next/server";
-import { BackendAuthError, issueBackendToken } from "../../../../lib/server/auth/backend";
+import { issueBackendToken, publicAuthError } from "../../../../lib/server/auth/backend";
 import { getAdminEmails } from "../../../../lib/server/auth/config";
+import { startAuthRequest } from "../../../../lib/server/auth/log";
 import { isUuid, normalizeEmail, normalizeOtp } from "../../../../lib/server/auth/validation";
 
 export async function POST(request: Request) {
+  const trace = startAuthRequest("login");
   let body: { email?: unknown; challengeId?: unknown; otp?: unknown };
-  try { body = await request.json() as typeof body; }
-  catch { return NextResponse.json({ message: "Invalid sign-in request." }, { status: 400 }); }
+  try { body = await request.json(); }
+  catch (error) { return trace.fail(400, "AUTH_INVALID_REQUEST", error); }
+
   const email = normalizeEmail(body?.email);
   const challengeId = body?.challengeId;
   const otp = normalizeOtp(body?.otp);
-  if (!email || !isUuid(challengeId) || !otp) return NextResponse.json({ message: "Please provide a valid email, challenge ID and six-digit OTP." }, { status: 400 });
+  if (!email || !isUuid(challengeId) || !otp) return trace.fail(400, "AUTH_INVALID_REQUEST");
+  trace.identify(email);
+  trace.log("auth.otp.verify.started");
   try {
-    if (!getAdminEmails().has(email)) return NextResponse.json({ message: "Unable to sign in." }, { status: 401 });
-    const token = await issueBackendToken(email, challengeId, otp);
-    return NextResponse.json({ token, admin: { email } });
+    if (!getAdminEmails().has(email)) return trace.fail(401, "AUTH_UNAUTHORIZED");
+    const token = await issueBackendToken(email, challengeId, otp, trace.requestId);
+    trace.log("auth.otp.verify.success");
+    return trace.success({ token, admin: { email } });
   } catch (error) {
-    if (error instanceof BackendAuthError) {
-      if (error.status === 400) return NextResponse.json({ message: "Invalid sign-in request." }, { status: 400 });
-      if (error.status === 401) return NextResponse.json({ message: "Invalid or expired OTP. Request a new OTP." }, { status: 401 });
-      if (error.status === 429) return NextResponse.json({ message: "Too many attempts. Please wait before trying again." }, { status: 429 });
-    }
-    return NextResponse.json({ message: "Sign-in is temporarily unavailable. Please try again." }, { status: 503 });
+    trace.log("auth.otp.verify.failed", { stage: "verify" });
+    return trace.fail(...publicAuthError(error));
   }
 }
