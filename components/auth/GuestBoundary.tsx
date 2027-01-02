@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { logAuth, newAuthAction } from "@/lib/auth/trace";
 import { useAppSelector } from "@/store/hooks";
 import { useAuthInitialization } from "./AuthSessionProvider";
 
@@ -11,7 +12,9 @@ export function GuestBoundary({ children }: { children: ReactNode }) {
   const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
 
   useEffect(() => {
-    if (initializationStatus === "ready" && isAuthenticated) router.replace("/");
+    if (initializationStatus !== "ready") return;
+    logAuth(isAuthenticated ? "auth.route.denied" : "auth.route.allowed", newAuthAction(), { stage: "guest" });
+    if (isAuthenticated) router.replace("/");
   }, [initializationStatus, isAuthenticated, router]);
 
   if (initializationStatus !== "ready" || isAuthenticated) {

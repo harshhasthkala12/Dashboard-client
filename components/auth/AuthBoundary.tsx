@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { logAuth, newAuthAction } from "@/lib/auth/trace";
 import { useAppSelector } from "@/store/hooks";
 import { useAuthInitialization } from "./AuthSessionProvider";
 
@@ -11,9 +12,9 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
   const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
 
   useEffect(() => {
-    if (initializationStatus === "ready" && !isAuthenticated) {
-      router.replace("/login");
-    }
+    if (initializationStatus !== "ready") return;
+    logAuth(isAuthenticated ? "auth.route.allowed" : "auth.route.denied", newAuthAction(), { stage: "protected" });
+    if (!isAuthenticated) router.replace("/login");
   }, [initializationStatus, isAuthenticated, router]);
 
   if (initializationStatus !== "ready" || !isAuthenticated) {

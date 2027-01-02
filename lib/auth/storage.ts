@@ -1,3 +1,5 @@
+import { logAuth, newAuthAction } from "./trace";
+
 const TOKEN_KEY = "admin_access_token";
 const EMAIL_KEY = "admin_email";
 
@@ -14,7 +16,11 @@ export const setStoredEmail = (email: string) =>
   getStorage()?.setItem(EMAIL_KEY, email);
 export const removeStoredEmail = () => getStorage()?.removeItem(EMAIL_KEY);
 
-export function clearStoredAuth() {
+export function clearStoredAuth(
+  source: "dashboard" | "session_provider" | "expired_session" | "api" = "api",
+  action = newAuthAction(),
+) {
   removeStoredToken();
   removeStoredEmail();
+  logAuth("auth.logout", action, { source });
 }

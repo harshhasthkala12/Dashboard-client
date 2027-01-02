@@ -20,7 +20,7 @@ export function DashboardShell({ children, title }: DashboardShellProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   function handleLogout() {
-    clearStoredAuth();
+    clearStoredAuth("dashboard");
     dispatch(clearCredentials());
     router.replace("/login");
   }

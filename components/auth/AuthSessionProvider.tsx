@@ -11,6 +11,8 @@ import {
 import { Button } from "@/components/ui/Button";
 import { getCurrentAdmin } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
+import { authFailure } from "@/lib/auth/failure";
+import { logAuth, newAuthAction } from "@/lib/auth/trace";
 import {
   clearStoredAuth,
   getStoredToken,
@@ -51,17 +53,21 @@ export function AuthSessionProvider({
 
   useEffect(() => {
     const token = getStoredToken();
+    const action = newAuthAction(Boolean(token));
+    logAuth("auth.session.check.started", action);
 
     if (!token) {
       dispatch(clearCredentials());
+      logAuth("auth.session.check.completed", action, { authenticated: false });
       queueMicrotask(() => setStatus("ready"));
       return;
     }
 
     const controller = new AbortController();
 
-    getCurrentAdmin(token, controller.signal)
+    getCurrentAdmin(token, controller.signal, action)
       .then((admin) => {
+        if (controller.signal.aborted) return;
         setStoredEmail(admin.email);
         dispatch(
           setCredentials({
@@ -70,12 +76,14 @@ export function AuthSessionProvider({
           })
         );
         setStatus("ready");
+        logAuth("auth.session.check.completed", action, { authenticated: true });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
+        logAuth("auth.session.check.failed", action, authFailure(error));
 
         if (error instanceof ApiError && error.status === 401) {
-          clearStoredAuth();
+          clearStoredAuth("expired_session", action);
           dispatch(clearCredentials());
           setStatus("ready");
           return;
@@ -93,7 +101,7 @@ export function AuthSessionProvider({
   };
 
   const handleLoginAgain = () => {
-    clearStoredAuth();
+    clearStoredAuth("session_provider");
     dispatch(clearCredentials());
     window.location.replace("/login");
   };
